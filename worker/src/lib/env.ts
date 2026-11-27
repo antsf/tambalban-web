@@ -4,6 +4,8 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   ADMIN_PASSWORD: string;
   ADMIN_SESSION_SECRET: string;
+  /** Absent/legacy preserves the rollback password; roles accepts account admins only. */
+  ADMIN_AUTH_MODE?: "legacy" | "roles";
   NOMINATIM_USER_AGENT?: string;
   /** D1 migration — see specs/d1-migration-plan.md. Live for admin routes + public map/search (Phase 4c); auth/submit still on Supabase. */
   DB: D1Database;

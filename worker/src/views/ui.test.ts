@@ -66,6 +66,16 @@ describe("shared Basecoat rendering", () => {
     expect(html).not.toContain('Buka sekarang');
     expect(html).not.toContain('const map=');
   });
+  it("separates area navigation from workshop filtering and gives empty results recovery", () => {
+    const html = homePage();
+    expect(html).toContain('id="discovery-area"');
+    expect(html).toContain('id="area-query"');
+    expect(html).toContain('Tanpa akun');
+    expect(html).toContain('id="discovery-empty"');
+    expect(html).toContain('data-action="clear-search"');
+    expect(html).toContain('data-action="expand-area"');
+    expect(html).toContain('id="area-status"');
+  });
   it("leaves moderation routes and existing filtering/selection surfaces intact", () => {
     const queue = adminQueuePage([]);
     expect(queue).toContain('id="queue"');
@@ -90,13 +100,13 @@ describe("shared Basecoat rendering", () => {
 function clientHarness() {
   const listeners = new Map<string, Array<(event: any) => void>>();
   const nodes = new Map<string, any>();
-  const state = { created: 0, removed: 0, resized: 0, basecoat: [] as unknown[], requests: [] as any[] };
+  const state = { created: 0, removed: 0, resized: 0, views: [] as any[], zooms: 0, basecoat: [] as unknown[], requests: [] as any[] };
   const node = (id: string) => ({ id, dataset: {} as Record<string, string>, isConnected: true, children: [], value: '', textContent: '', hidden: false,
     classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, removeAttribute() {}, replaceChildren() { this.children = []; },
     querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}, removeEventListener() {},
     contains(other: any) { return other === this; }, append() {}, matches() { return false; }, getBoundingClientRect() { return { width: 800, height: 500 }; },
   });
-  ['count', 'map-hint', 'results-list', 'q', 'results-panel', 'location-status', 'map-status', 'retry-map'].forEach(id => nodes.set(id, node(id)));
+  ['count', 'map-hint', 'results-list', 'q', 'results-panel', 'location-status', 'map-status', 'retry-map', 'area-query', 'area-status', 'discovery-empty'].forEach(id => nodes.set(id, node(id)));
   const maps: any[] = [];
   const formFields: any[] = [];
   const forms = new Map<string, any>();
@@ -107,7 +117,7 @@ function clientHarness() {
     querySelectorAll(selector: string) { return selector === '[data-map]' ? maps : selector === 'input, textarea, select' ? formFields : []; },
     createElement(tag: string) { return node(tag); },
   };
-  const leafletMap = { setView() { return this; }, on() { return this; }, off() { return this; },
+  const leafletMap = { setView(...args: any[]) { state.views.push(args); return this; }, zoomOut() { state.zooms++; return this; }, on() { return this; }, off() { return this; },
     getBounds() { return { getSouth: () => -10, getNorth: () => 5, getWest: () => 96, getEast: () => 140 }; },
     invalidateSize() { state.resized++; }, remove() { state.removed++; }, stop() {},
   };
@@ -120,15 +130,121 @@ function clientHarness() {
     matchMedia: () => ({ matches: true }), addEventListener() {}, location: { search: '', href: 'http://localhost/' },
     setTimeout, clearTimeout, requestAnimationFrame: (fn: any) => { fn(); return 1; }, cancelAnimationFrame() {},
   };
+  const navigator: any = {};
   // @ts-expect-error import.meta.url exists in Vitest's Node ESM runtime, not the Worker type library.
   runInNewContext(readFileSync(new URL('../../public/ui.js', import.meta.url), 'utf8'), {
-    window, document, navigator: {}, fetch, AbortController, URLSearchParams, URL, console,
+    window, document, navigator, fetch, AbortController, URLSearchParams, URL, console,
     FormData: class { constructor(private form: any = { values: {} }) {} append(name: string, value: unknown) { this.form.values[name] = value; } [Symbol.iterator]() { return Object.entries(this.form.values)[Symbol.iterator](); } },
     setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: window.requestAnimationFrame,
     ResizeObserver: class { observe() {} disconnect() {} },
   });
-  return { state, nodes, maps, formFields, forms, window, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body }); } };
+  return { state, nodes, maps, formFields, forms, window, navigator, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body, preventDefault() {} }); } };
 }
+
+describe("public discovery recovery", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  function discoveryHarness() {
+    const h = clientHarness();
+    const container = h.node('map'); container.dataset.map = 'discovery'; h.maps.push(container);
+    h.window.TambalBanUI.init();
+    const submit = () => h.event('submit', { elt: { id: 'discovery-area' }, preventDefault() {} });
+    const click = (action: string) => h.event('click', { elt: { closest(selector: string) { return selector === '[data-action]' ? { dataset: { action } } : null; } } });
+    return { h, submit, click };
+  }
+  it("rejects a two-character area before requesting the API and accepts the three-character boundary", () => {
+    const { h, submit } = discoveryHarness();
+    expect(homePage()).toContain('minlength="3"');
+    h.nodes.get('area-query').value = 'ab'; submit();
+    expect(h.state.requests).toHaveLength(1);
+    expect(h.nodes.get('area-status').textContent).toContain('3–200');
+    h.nodes.get('area-query').value = 'abc'; submit();
+    expect(h.state.requests[1].url).toBe('/api/geocode?q=abc');
+    h.window.TambalBanUI.dispose();
+  });
+  it("accepts the two-hundred-character area boundary and rejects a two-hundred-one-character area without requesting the API", () => {
+    const { h, submit } = discoveryHarness();
+    h.nodes.get('area-query').value = 'a'.repeat(200); submit();
+    expect(h.state.requests[1].url).toBe(`/api/geocode?q=${'a'.repeat(200)}`);
+    h.nodes.get('area-query').value = 'a'.repeat(201); submit();
+    expect(h.state.requests).toHaveLength(2);
+    expect(h.nodes.get('area-status').textContent).toContain('3–200');
+    h.window.TambalBanUI.dispose();
+  });
+  it("moves the map to the requested city and honors reduced motion without changing workshop filters", async () => {
+    const { h, submit } = discoveryHarness();
+    h.nodes.get('area-query').value = 'Surabaya'; h.nodes.get('q').value = 'tubeless';
+    submit();
+    expect(h.state.requests[1].url).toBe('/api/geocode?q=Surabaya');
+    h.state.requests[1].resolve({ ok: true, json: async () => [{ lat: -7.25, lon: 112.75, display_name: 'Surabaya' }] });
+    await tick();
+    expect(h.state.views.at(-1)).toEqual([[-7.25, 112.75], 12, { animate: false }]);
+    expect(h.nodes.get('q').value).toBe('tubeless');
+    expect(h.nodes.get('area-status').textContent).toContain('Surabaya');
+    h.window.TambalBanUI.dispose();
+  });
+  it("aborts superseded city lookups and never moves to stale or out-of-Indonesia results", async () => {
+    const { h, submit } = discoveryHarness();
+    h.nodes.get('area-query').value = 'Jakarta'; submit(); const old = h.state.requests[1];
+    h.nodes.get('area-query').value = 'Bandung'; submit(); const current = h.state.requests[2];
+    expect(old.opts.signal.aborted).toBe(true);
+    current.resolve({ ok: true, json: async () => [{ lat: 40, lon: -74 }] }); await tick();
+    old.resolve({ ok: true, json: async () => [{ lat: -6.2, lon: 106.8 }] }); await tick();
+    expect(h.state.views).toHaveLength(1);
+    expect(h.nodes.get('area-status').textContent).toContain('Indonesia');
+    h.window.TambalBanUI.dispose();
+  });
+  it("keeps the map usable when a city is not found or the geocoder fails", async () => {
+    const { h, submit } = discoveryHarness();
+    h.nodes.get('area-query').value = 'zzz'; submit();
+    h.state.requests[1].resolve({ ok: true, json: async () => [] }); await tick();
+    expect(h.nodes.get('area-status').textContent).toContain('tidak ditemukan');
+    submit(); h.state.requests[2].resolve({ ok: false, status: 503 }); await tick();
+    expect(h.nodes.get('area-status').textContent).toContain('coba lagi');
+    expect(h.state.views).toHaveLength(1);
+    h.window.TambalBanUI.dispose();
+  });
+  it("honors normal motion but discards a city response after navigating away", async () => {
+    const { h, submit } = discoveryHarness(); h.window.matchMedia = () => ({ matches: false });
+    h.nodes.get('area-query').value = 'Surabaya'; submit();
+    h.state.requests[1].resolve({ ok: true, json: async () => [{ lat: -7.25, lon: 112.75 }] }); await tick();
+    expect(h.state.views.at(-1)?.[2]).toEqual({ animate: true });
+    submit(); const request = h.state.requests[2]; h.window.TambalBanUI.dispose();
+    expect(request.opts.signal.aborted).toBe(true);
+    request.resolve({ ok: true, json: async () => [{ lat: -6.2, lon: 106.8 }] }); await tick();
+    expect(h.state.views).toHaveLength(2);
+  });
+  it("lets a device-location action supersede a city lookup without a late city jump", async () => {
+    const { h, submit, click } = discoveryHarness(); let position: any;
+    h.navigator.geolocation = { getCurrentPosition(success: any) { position = success; } };
+    h.nodes.get('area-query').value = 'Surabaya'; submit(); const request = h.state.requests[1];
+    click('locate'); expect(request.opts.signal.aborted).toBe(true);
+    position({ coords: { latitude: -6.2, longitude: 106.8 } });
+    request.resolve({ ok: true, json: async () => [{ lat: -7.25, lon: 112.75 }] }); await tick();
+    expect(h.state.views.at(-1)).toEqual([[-6.2, 106.8], 14, { animate: false }]);
+    h.window.TambalBanUI.dispose();
+  });
+  it("lets a city lookup supersede device geolocation and explains permission denial", async () => {
+    const { h, submit, click } = discoveryHarness(); let position: any; let deny: any;
+    h.navigator.geolocation = { getCurrentPosition(success: any, failure: any) { position = success; deny = failure; } };
+    click('locate'); h.nodes.get('area-query').value = 'Bandung'; submit();
+    position({ coords: { latitude: -6.2, longitude: 106.8 } }); expect(h.state.views).toHaveLength(1);
+    click('locate'); deny({ code: 1 });
+    expect(h.nodes.get('location-status').textContent).toContain('Akses lokasi ditolak');
+    h.window.TambalBanUI.dispose();
+  });
+  it("shows empty recovery only for a successful empty response and clears the filter in one action", async () => {
+    const { h, click } = discoveryHarness();
+    h.state.requests[0].resolve({ ok: true, json: async () => [] }); await tick();
+    expect(h.nodes.get('discovery-empty').hidden).toBe(false);
+    h.nodes.get('q').value = 'nonsense'; click('clear-search');
+    expect(h.nodes.get('q').value).toBe('');
+    expect(h.nodes.get('discovery-empty').hidden).toBe(true);
+    h.state.requests[1].resolve({ ok: false, status: 503 }); await tick();
+    expect(h.nodes.get('discovery-empty').hidden).toBe(true);
+    click('expand-area'); expect(h.state.zooms).toBe(1);
+    h.window.TambalBanUI.dispose();
+  });
+});
 
 describe("swap/history/Leaflet lifecycle", () => {
   it("uploads a contributor photo even when no Leaflet picker exists", async () => {
@@ -277,6 +393,59 @@ describe("swap/history/Leaflet lifecycle", () => {
     expect(html).toContain('data-id="quote&quot;id"');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('javascript:');
+    h.window.TambalBanUI.dispose();
+  });
+});
+
+// UX-04: contact hrefs come only from stored Indonesian forms. The stored text
+// keeps rendering as-is; invalid values cannot produce a misleading link.
+describe("client contact actions", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  function resultsHarness() {
+    const h = clientHarness();
+    const container = h.node('map'); container.dataset.map = 'discovery'; h.maps.push(container);
+    h.window.TambalBanUI.init();
+    return h;
+  }
+  it("builds WhatsApp and phone hrefs only from stored +62/62/08 forms, keeping stored text verbatim", async () => {
+    const h = resultsHarness();
+    h.state.requests[0].resolve({ ok: true, json: async () => [
+      { id: 'w1', name: 'Bengkel A', lat: -6, lon: 106, whatsapp: '0812 3456 7890', phone: '(021) 555-0998' },
+      { id: 'w2', name: 'Bengkel B', lat: -6, lon: 106, whatsapp: '0215550998', phone: '@#INVALID' },
+      { id: 'w3', name: 'Bengkel C', lat: -6, lon: 106, whatsapp: 'Nomor WA', website: 'https://benkel.example.test' },
+    ] });
+    await tick();
+    const html = h.nodes.get('results-list').innerHTML;
+    expect(html).toContain('https://wa.me/6281234567890');
+    expect(html).toContain('tel:(021) 555-0998');
+    expect(html).not.toContain('wa.me/0215550998');
+    expect(html).not.toContain('tel:@#INVALID');
+    expect(html).not.toContain('wa.me/Nomor');
+    expect(html).toContain('https://benkel.example.test');
+    h.window.TambalBanUI.dispose();
+  });
+  it("exposes the normalization boundary for direct form-matrix assertions", () => {
+    const h = resultsHarness();
+    const contact = h.window.TambalBanUI.contact;
+    expect(contact.normalizeIndonesianWhatsapp(null)).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp(undefined)).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('   ')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('Nomor WhatsApp')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('<script>alert(1)</script>')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('+6012345678')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('0062812345')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('0812345')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('+628')).toBe(null);
+    expect(contact.normalizeIndonesianWhatsapp('+62 812-3456-7890')).toBe('6281234567890');
+    expect(contact.normalizeIndonesianWhatsapp('62 812-3456-7890')).toBe('6281234567890');
+    expect(contact.normalizeIndonesianWhatsapp('081234567890')).toBe('6281234567890');
+    expect(contact.normalizeIndonesianWhatsapp('(+62) 812-3456-7890')).toBe('6281234567890');
+    expect(contact.normalizeIndonesianWhatsapp('+62 812 3456 7890 1234 567')).toBe(null);
+    expect(contact.dialablePhoneValue('081234567890')).toBe('081234567890');
+    expect(contact.dialablePhoneValue('+62 21-555 0998')).toBe('+62 21-555 0998');
+    expect(contact.dialablePhoneValue('12')).toBe(null);
+    expect(contact.dialablePhoneValue(null)).toBe(null);
     h.window.TambalBanUI.dispose();
   });
 });

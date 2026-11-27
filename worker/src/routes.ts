@@ -6,7 +6,10 @@ import * as d1 from "./lib/d1";
 import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
 import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
-import { isAdmin, setSessionCookie, clearSessionCookie, validateAdminPassword } from "./lib/admin-auth";
+import { setSessionCookie, clearSessionCookie, validateAdminPassword } from "./lib/admin-auth";
+import { getAdminActor, getUserAccess, markAdminLoginVerified, fetchAdminUsersAccess, setUserStatus, type AdminActor } from "./lib/access";
+import type { Workshop } from "./lib/supabase";
+import { decideWorkshop, fetchPendingWorkshops, fetchOwnModeratedWorkshops } from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
 import { securityHeaders } from "./lib/security";
 import {
@@ -18,10 +21,13 @@ import {
   adminDataQuerySchema,
   adminUsersQuerySchema,
   adminReviewsQuerySchema,
+  adminUserStatusSchema,
+  rejectSubmissionSchema,
 } from "./lib/validation";
 import {
   homePage,
   workshopDetailPage,
+  workshopDetailUnavailablePage,
   loginPage,
   registerPage,
   submitPage,
@@ -31,6 +37,7 @@ import {
   adminDataList,
   adminUsersPage,
   adminReviewsPage,
+  ownSubmissionsPage,
 } from "./views/pages";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
@@ -43,6 +50,47 @@ export const app = new Hono<{ Bindings: Env }>();
 app.use("*", securityHeaders);
 
 const isSecure = (url: string): boolean => url.startsWith("https://");
+
+// Authorization headers never exempt ambient cookie authority from origin checks.
+// Missing browser headers are retained for existing non-browser/legacy clients.
+app.use("/api/*", async (c, next) => {
+  const bearerOnlyV2 = c.req.path.startsWith("/api/v2/") && !c.req.header("Cookie");
+  if (!bearerOnlyV2 && (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path.endsWith("/logout"))) {
+    const origin = c.req.header("Origin");
+    const referer = c.req.header("Referer");
+    let allowed = c.req.header("Sec-Fetch-Site") !== "cross-site";
+    try {
+      if (origin !== undefined) allowed &&= origin === new URL(c.req.url).origin;
+      else if (referer) allowed &&= new URL(referer).origin === new URL(c.req.url).origin;
+    } catch { allowed = false; }
+    if (!allowed) return c.json({ error: "Forbidden origin" }, 403);
+  }
+  if (c.req.path.startsWith("/api/admin/")) c.header("Cache-Control", "no-store");
+  await next();
+});
+
+async function adminActor(c: Context<{ Bindings: Env }>) {
+  try { return await getAdminActor(c.env, c.req.header("Cookie")); }
+  catch { return null; } // Missing schema/outage never falls back to admin access.
+}
+
+type PrivateModeration = {
+  workshop_id: string; moderation_status: "pending" | "approved" | "rejected";
+  rejection_reason: string | null; decided_by: string | null; decided_at: string | null;
+};
+
+/** Private admin enrichment only: do not extend public Workshop/toWorkshop DTOs. */
+async function enrichAdminWorkshops(env: Env, rows: Workshop[]) {
+  const states = new Map<string, PrivateModeration>();
+  for (let offset = 0; offset < rows.length; offset += 80) {
+    const ids = rows.slice(offset, offset + 80).map((row) => row.id);
+    const { results } = await env.DB.prepare(`SELECT workshop_id, status AS moderation_status,
+      reason AS rejection_reason, actor_user_id AS decided_by, decided_at FROM workshop_moderation
+      WHERE workshop_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<PrivateModeration>();
+    for (const state of results) states.set(state.workshop_id, state);
+  }
+  return rows.map((row) => ({ ...row, moderation_status: row.verified ? "approved" as const : "pending" as const, ...states.get(row.id) }));
+}
 
 // ---------- images (R2) ----------
 
@@ -72,6 +120,7 @@ app.get("/images/:bucket/:key", async (c) => {
 interface SessionState {
   email: string | null;
   admin: boolean;
+  adminActor?: AdminActor;
 }
 
 /** D1 session tokens are opaque — resolving one to a user always means a DB lookup, unlike
@@ -79,22 +128,23 @@ interface SessionState {
 async function getD1SessionUser(c: Context<{ Bindings: Env }>): Promise<d1.UserRow | null> {
   const token = getUserToken(c.req.header("Cookie"));
   if (!token) return null;
-  return d1.getSessionUser(c.env, token);
+  try { return await d1.getSessionUser(c.env, token); }
+  catch { return null; }
 }
 
 /** Read both cookies once so every page can render a consistent header. */
 async function getSession(c: Context<{ Bindings: Env }>): Promise<SessionState> {
   const [user, admin] = await Promise.all([
     getD1SessionUser(c),
-    isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET),
+    adminActor(c),
   ]);
-  return { email: user?.email ?? null, admin };
+  return { email: user?.email ?? null, admin: admin !== null, adminActor: admin ?? undefined };
 }
 
 app.get("/", async (c) => {
   const s = await getSession(c);
   const flash = c.req.query("submitted") === "1" ? successToast("Kiriman diterima. Menunggu peninjauan admin.") : "";
-  return c.html(homePage({ email: s.email, admin: s.admin }, flash));
+  return c.html(homePage(s, flash));
 });
 
 app.get("/workshops/:id", async (c) => {
@@ -105,13 +155,13 @@ app.get("/workshops/:id", async (c) => {
     const w = await d1.fetchWorkshopByIdD1(c.env, id);
     return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s));
   } catch {
-    return c.html(workshopDetailPage(null, s), 502);
+    return c.html(workshopDetailUnavailablePage(s, `/workshops/${id}`), 502);
   }
 });
 
 app.get("/login", async (c) => {
   const s = await getSession(c);
-  if (s.email) return c.redirect("/submit");
+  if (s.email) return c.redirect(s.admin ? "/admin" : "/submit");
   const flash = c.req.query("registered") === "1" ? successToast("Akun dibuat. Cek email untuk konfirmasi, lalu masuk.") : "";
   return c.html(loginPage(flash, { email: null, admin: s.admin }));
 });
@@ -130,21 +180,25 @@ app.get("/submit", async (c) => {
 app.get("/admin/login", async (c) => {
   const s = await getSession(c);
   if (s.admin) return c.redirect("/admin");
-  return c.html(adminLoginPage());
+  return c.html(adminLoginPage(c.env.ADMIN_AUTH_MODE ?? "legacy"));
 });
 
 app.get("/admin", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  c.header("Cache-Control", "no-store");
+  const actor = await adminActor(c);
+  if (!actor) return c.redirect("/admin/login");
   try {
-    const rows = await d1.fetchUnverifiedD1(c.env);
-    return c.html(adminQueuePage(rows));
+    const rows = await fetchPendingWorkshops(c.env);
+    return c.html(adminQueuePage(rows, actor));
   } catch {
     return c.html(errorToast("Gagal memuat antrian."), 500);
   }
 });
 
 app.get("/admin/data", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  c.header("Cache-Control", "no-store");
+  const actor = await adminActor(c);
+  if (!actor) return c.redirect("/admin/login");
   const parsed = adminDataQuerySchema.safeParse(c.req.query());
   const q: z.infer<typeof adminDataQuerySchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
   try {
@@ -155,39 +209,53 @@ app.get("/admin/data", async (c) => {
       limit: q.limit,
       offset: q.offset,
     });
-    return c.html(adminAllDataPage(rows.map(d1.toWorkshop), q));
+    return c.html(adminAllDataPage(await enrichAdminWorkshops(c.env, rows.map(d1.toWorkshop)), q, actor));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }
 });
 
 app.get("/admin/users", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  c.header("Cache-Control", "no-store");
+  const actor = await adminActor(c);
+  if (!actor) return c.redirect("/admin/login");
   const parsed = adminUsersQuerySchema.safeParse(c.req.query());
   const q = parsed.success ? parsed.data : {};
   try {
-    const { users, total } = await d1.fetchUsersD1(c.env, { search: q.search });
-    return c.html(adminUsersPage(users, total, q));
+    const { users, total } = await fetchAdminUsersAccess(c.env, q.search);
+    return c.html(adminUsersPage(users, total, q, actor));
   } catch {
     return c.html(errorToast("Gagal memuat pengguna."), 500);
   }
 });
 
 app.get("/admin/reviews", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  c.header("Cache-Control", "no-store");
+  const actor = await adminActor(c);
+  if (!actor) return c.redirect("/admin/login");
   const parsed = adminReviewsQuerySchema.safeParse(c.req.query());
   const q = parsed.success ? parsed.data : { limit: 200 };
   try {
     const reviews = await d1.fetchAllReviewsD1(c.env, { rating: q.rating, limit: q.limit });
-    const { users } = await d1.fetchUsersD1(c.env);
+    const { users } = await fetchAdminUsersAccess(c.env);
     const emails = new Map(users.map((u) => [u.id, u.email ?? ""]));
-    return c.html(adminReviewsPage(reviews, emails, q));
+    return c.html(adminReviewsPage(reviews, emails, q, actor));
   } catch {
     return c.html(errorToast("Gagal memuat ulasan."), 500);
   }
 });
 
 // ---------- sitemap ----------
+app.get("/my-submissions", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const user = await getD1SessionUser(c);
+  if (!user) return c.redirect("/login");
+  try {
+    const rows = await fetchOwnModeratedWorkshops(c.env, user.id);
+    const actor = await adminActor(c);
+    return c.html(ownSubmissionsPage(rows, { email: user.email, admin: !!actor, adminActor: actor ?? undefined }));
+  } catch { return c.html(errorToast("Gagal memuat kiriman."), 502); }
+});
 
 app.get("/sitemap.xml", async (c) => {
   const urls = [
@@ -335,6 +403,7 @@ app.post("/api/auth/register", async (c) => {
  * @sideeffect None beyond the cookie (may lazily backfill password_hash for a migrated user)
  */
 app.post("/api/auth/login", async (c) => {
+  if (!rateLimit(`login:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak percobaan."), 429);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -343,8 +412,11 @@ app.post("/api/auth/login", async (c) => {
   }
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Input tidak valid"), 400);
+  try {
   const found = await d1.findUserByEmail(c.env, parsed.data.email);
   if (!found) return c.html(errorToast("Email/password salah"), 400);
+  const access = await getUserAccess(c.env, found.id);
+  if (!access || access.status !== "active") return c.html(errorToast("Email/password salah"), 400);
 
   if (found.password_hash === null) {
     const legacyOk = await verifyAgainstSupabaseAuth(c.env, parsed.data.email, parsed.data.password);
@@ -355,10 +427,12 @@ app.post("/api/auth/login", async (c) => {
     return c.html(errorToast("Email/password salah"), 400);
   }
 
+  if (access.role === "admin") await markAdminLoginVerified(c.env, found.id);
   const session = await d1.createSession(c.env, found.id);
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
-  c.header("HX-Redirect", "/submit");
+  c.header("HX-Redirect", access.role === "admin" ? "/admin" : "/submit");
   return c.html(successToast("Masuk berhasil."));
+  } catch { return c.html(errorToast("Gagal masuk. Coba lagi nanti."), 502); }
 });
 
 /**
@@ -492,6 +566,11 @@ app.post("/api/submissions", async (c) => {
  * @sideeffect None beyond the cookie
  */
 app.post("/api/admin/login", async (c) => {
+  if (c.env.ADMIN_AUTH_MODE === "roles") {
+    const url = new URL(c.req.url);
+    url.pathname = "/api/auth/login";
+    return app.fetch(new Request(url, c.req.raw), c.env);
+  }
   const ip = clientIp(c.req.raw);
   if (!rateLimit(`adm:${ip}`, 5)) return c.html(errorToast("Terlalu banyak percobaan."), 429);
   let body: unknown;
@@ -519,12 +598,15 @@ app.post("/api/admin/login", async (c) => {
  * @sideeffect None
  */
 app.get("/api/admin/logout", async (c) => {
+  const token = getUserToken(c.req.header("Cookie"));
+  if (token) await d1.deleteSession(c.env, token);
   c.header("Set-Cookie", clearSessionCookie());
+  c.header("Set-Cookie", clearUserTokenCookie(), { append: true });
   return c.redirect("/admin/login");
 });
 
 const adminGate = async (c: Context<{ Bindings: Env }>): Promise<boolean> =>
-  isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET);
+  !!(await adminActor(c));
 
 /**
  * GET /api/admin/submissions
@@ -542,7 +624,7 @@ const adminGate = async (c: Context<{ Bindings: Env }>): Promise<boolean> =>
 app.get("/api/admin/submissions", async (c) => {
   if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
   try {
-    return c.json(await d1.fetchUnverifiedD1(c.env));
+    return c.json(await fetchPendingWorkshops(c.env));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -562,7 +644,8 @@ app.get("/api/admin/submissions", async (c) => {
  * @sideeffect None
  */
 app.get("/api/admin/workshops", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await adminActor(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const parsed = adminDataQuerySchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
   try {
@@ -573,7 +656,7 @@ app.get("/api/admin/workshops", async (c) => {
       limit: parsed.data.limit,
       offset: parsed.data.offset,
     });
-    return c.html(adminDataList(rows.map(d1.toWorkshop)));
+    return c.html(adminDataList(await enrichAdminWorkshops(c.env, rows.map(d1.toWorkshop)), actor));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -582,24 +665,25 @@ app.get("/api/admin/workshops", async (c) => {
 /**
  * POST /api/admin/submissions/:id/publish
  *
- * Admin-only. The single public-visibility transition in the app: flips verified=true
- * and stamps verified_at on one row. One-way by design — there is no un-publish route;
- * reverting is a direct DB edit, not an API call. Idempotent: re-publishing an already
- * published row just re-stamps verified_at, so a double-click is harmless.
+ * Admin-only audited approval. The moderation helper atomically enforces the terminal
+ * decision, stamps public visibility, and attributes the actual admin actor. Repeated
+ * approval is idempotent; a rejected workshop returns a controlled conflict.
  *
  * @param id - path param, must be a UUID (rejected with 400 before any DB call otherwise)
  * @returns 200 - HTML toast (delivered out-of-band to #toast)
  * @returns 400 - { error: "Invalid ID" }
  * @returns 401 - { error: "Unauthorized" }
  * @returns 502 - HTML error toast - update failed
- * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on one row
+ * @sideeffect Audited moderation decision and conditional public visibility update
  */
 app.post("/api/admin/submissions/:id/publish", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await adminActor(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await d1.publishWorkshopD1(c.env, id);
+    const result = await decideWorkshop(c.env, actor, id, "approved");
+    if (!result.ok) return c.html(errorToast(result.error), result.status);
     // Button uses hx-swap="none" — both the row's removal and the toast ride
     // out-of-band, so a failed request below never touches the row at all.
     return c.html(
@@ -614,27 +698,22 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
 /**
  * POST /api/admin/submissions/:id/remove
  *
- * Admin-only. Permanently deletes one tambal_ban row — destructive and irreversible
- * through the app (the admin UI confirms before calling this). Idempotent: removing an
- * already-removed row is a no-op.
+ * Admin-only compatibility endpoint. Permanent deletion is deliberately disabled;
+ * rejection must preserve the row, reason, decision guard, and audit history.
  *
  * @param id - path param, must be a UUID (rejected with 400 before any DB call otherwise)
  * @returns 200 - empty body
  * @returns 400 - { error: "Invalid ID" }
  * @returns 401 - { error: "Unauthorized" }
  * @returns 502 - HTML error toast - delete failed
- * @sideeffect DELETEs one row from tambal_ban
+ * @returns 409 - deletion disabled; use account-admin rejection instead
+ * @sideeffect None
  */
 app.post("/api/admin/submissions/:id/remove", async (c) => {
   if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
-  try {
-    await d1.removeWorkshopD1(c.env, id);
-    return c.html(`<div id="wksp-${id}" hx-swap-oob="delete"></div>`);
-  } catch {
-    return c.html(`<div id="toast" hx-swap-oob="innerHTML">${errorToast("Gagal menghapus.")}</div>`, 502);
-  }
+  return c.json({ error: "Penghapusan dinonaktifkan. Gunakan penolakan dengan alasan." }, 409);
 });
 
 // ---------- bulk admin ----------
@@ -653,17 +732,21 @@ app.post("/api/admin/submissions/:id/remove", async (c) => {
  * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on the given rows
  */
 app.post("/api/admin/bulk/publish", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
-  let body: Record<string, unknown>;
+  const actor = await adminActor(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
-  const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
+  const rawIds = body && typeof body === "object" ? (body as Record<string, unknown>).ids : undefined;
+  const ids = [...new Set(Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [])];
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
-  try {
-    await d1.bulkPublishD1(c.env, ids);
-    return c.html(successToast(`${ids.length} kiriman diterbitkan.`));
-  } catch {
-    return c.html(errorToast("Gagal menerbitkan."), 502);
+  let published = 0;
+  for (const id of ids) {
+    try {
+      if ((await decideWorkshop(c.env, actor, id, "approved")).ok) published++;
+    } catch { /* Count only acknowledged decisions, never attempted IDs. */ }
   }
+  const failed = ids.length - published;
+  return c.html(failed ? errorToast(`${published} kiriman diterbitkan; ${failed} gagal.`) : successToast(`${published} kiriman diterbitkan.`), failed ? 409 : 200);
 });
 
 /**
@@ -680,14 +763,45 @@ app.post("/api/admin/bulk/publish", async (c) => {
  */
 app.post("/api/admin/bulk/remove", async (c) => {
   if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
-  let body: Record<string, unknown>;
+  let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
-  const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
+  const rawIds = body && typeof body === "object" ? (body as Record<string, unknown>).ids : undefined;
+  const ids = Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
+  return c.json({ error: "Penghapusan dinonaktifkan. Gunakan penolakan dengan alasan." }, 409);
+});
+
+app.post("/api/admin/submissions/:id/reject", async (c) => {
+  const actor = await adminActor(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  if (actor.kind !== "user") return c.json({ error: "Masuk dengan akun admin diperlukan." }, 403);
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
+  const parsed = rejectSubmissionSchema.safeParse(body);
+  if (!parsed.success) return c.html(errorToast("Alasan wajib diisi (maksimal 500 karakter)."), 400);
   try {
-    await d1.bulkRemoveD1(c.env, ids);
-    return c.html(successToast(`${ids.length} kiriman dihapus.`));
-  } catch {
-    return c.html(errorToast("Gagal menghapus."), 502);
-  }
+    const result = await decideWorkshop(c.env, actor, id, "rejected", parsed.data.reason);
+    if (!result.ok) return c.html(errorToast(result.error), result.status);
+    return c.html(`<div id="wksp-${id}" hx-swap-oob="delete"></div><div id="toast" hx-swap-oob="innerHTML">${successToast("Kiriman ditolak.")}</div>`);
+  } catch { return c.html(errorToast("Gagal menolak kiriman."), 502); }
+});
+
+app.post("/api/admin/users/:id/status", async (c) => {
+  const actor = await adminActor(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  if (actor.kind !== "user") return c.json({ error: "Masuk dengan akun admin diperlukan." }, 403);
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
+  const parsed = adminUserStatusSchema.safeParse(body);
+  if (!parsed.success) return c.html(errorToast("Status tidak valid."), 400);
+  try {
+    const result = await setUserStatus(c.env, actor.userId, id, parsed.data.status);
+    if (!result.ok) return c.html(errorToast(result.error), result.status);
+    c.header("HX-Refresh", "true");
+    return c.html(successToast("Status pengguna diperbarui."));
+  } catch { return c.html(errorToast("Gagal memperbarui status."), 502); }
 });

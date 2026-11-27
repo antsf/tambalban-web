@@ -1,7 +1,10 @@
 import { esc } from "./escape";
+import type { AdminActor } from "../lib/access";
 
 // Small typed string renderers, composed by Hono pages. `body` is authored HTML;
 // user-facing text and attribute values always pass through esc, never a DSL.
+// A boolean never grants sensitive UI controls; preserve the server identity union.
+export type AdminViewActor = AdminActor;
 export type ButtonVariant = "primary" | "outline" | "ghost" | "destructive";
 export function button(label: string, opts: { variant?: ButtonVariant; type?: "button" | "submit"; action?: string; id?: string; className?: string; hidden?: boolean } = {}): string {
   return `<button type="${opts.type ?? "button"}" class="btn ${esc(opts.className ?? "")}" data-variant="${opts.variant ?? "primary"}"${opts.action ? ` data-action="${esc(opts.action)}"` : ""}${opts.id ? ` id="${esc(opts.id)}"` : ""}${opts.hidden ? " hidden" : ""}>${esc(label)}</button>`;

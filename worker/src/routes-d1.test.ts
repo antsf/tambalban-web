@@ -6,6 +6,21 @@ import { resizeUploadImage } from "./lib/image";
 import * as legacyAuth from "./lib/legacy-auth";
 import { setSessionCookie } from "./lib/admin-auth";
 import type { Env } from "./lib/env";
+import * as access from "./lib/access";
+import * as moderation from "./lib/moderation";
+import { rateLimit } from "./lib/rate-limit";
+
+vi.mock("./lib/rate-limit", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./lib/rate-limit")>(), rateLimit: vi.fn(() => true),
+}));
+
+vi.mock("./lib/access", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./lib/access")>(),
+  markAdminLoginVerified: vi.fn(), setUserStatus: vi.fn(), fetchAdminUsersAccess: vi.fn(),
+}));
+vi.mock("./lib/moderation", () => ({
+  decideWorkshop: vi.fn(), fetchPendingWorkshops: vi.fn(),
+}));
 
 vi.mock("./lib/r2", () => ({
   uploadWorkshopImage: vi.fn(),
@@ -62,12 +77,14 @@ const env: Env = {
   SUPABASE_SERVICE_ROLE_KEY: "service-role",
   ADMIN_PASSWORD: "hunter2",
   ADMIN_SESSION_SECRET: "test-secret",
-  DB: {} as unknown as D1Database,
+  DB: { prepare: vi.fn(() => ({ bind: vi.fn().mockReturnThis(), first: vi.fn(async () => currentAccess) })) } as unknown as D1Database,
   WORKSHOPS_BUCKET: {} as unknown as R2Bucket,
   AVATARS_BUCKET: {} as unknown as R2Bucket,
 };
 
 const UUID = "50493a0c-45be-480e-84f0-67814df98f29";
+const OTHER_UUID = "50493a0c-45be-480e-84f0-67814df98f30";
+let currentAccess: access.UserAccess | null;
 
 const testUser = {
   id: UUID,
@@ -95,6 +112,12 @@ function validSubmissionBody() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(rateLimit).mockReturnValue(true);
+  vi.mocked(d1.getSessionUser).mockReset();
+  currentAccess = { user_id: UUID, role: "user", status: "active", admin_login_verified_at: null };
+  vi.mocked(moderation.decideWorkshop).mockReset().mockImplementation(async (_env, _actor, _id, status) => ({ ok: true, status }));
+  vi.mocked(moderation.fetchPendingWorkshops).mockResolvedValue([]);
+  vi.mocked(access.setUserStatus).mockReset().mockResolvedValue({ ok: true });
 });
 
 describe("POST /api/v2/auth/register", () => {
@@ -451,6 +474,213 @@ describe("PATCH /api/v2/profile", () => {
   });
 });
 
+describe("v2 account login and privilege inputs", () => {
+  function credentials(legacy = false) {
+    currentAccess = { user_id: UUID, role: "admin", status: "active", admin_login_verified_at: null };
+    vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...testUser, password_hash: legacy ? null : "hashed:password123" });
+    vi.mocked(d1.createSession).mockResolvedValue({ token: "new-admin-token", expiresAt: "2099-01-01T00:00:00Z" });
+  }
+  function login(payload: Record<string, unknown> = {}) {
+    return appD1.request("/api/v2/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "admin@example.invalid", password: "password123", ...payload }) }, env);
+  }
+
+  it.each([false, true])("marks verified admin credential proof and preserves the ordinary DTO (legacy=%s)", async (legacy) => {
+    credentials(legacy);
+    vi.mocked(legacyAuth.verifyAgainstSupabaseAuth).mockResolvedValue(true);
+    const res = await login();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ token: "new-admin-token", expires_at: "2099-01-01T00:00:00Z", user: testUser });
+    expect(access.markAdminLoginVerified).toHaveBeenCalledExactlyOnceWith(env, UUID);
+    const proof = legacy ? vi.mocked(legacyAuth.verifyAgainstSupabaseAuth) : vi.mocked(d1.verifyPassword);
+    expect(proof.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(access.markAdminLoginVerified).mock.invocationCallOrder[0]);
+  });
+
+  it("never marks invalid or suspended credentials verified", async () => {
+    credentials();
+    expect((await login({ password: "incorrect123" })).status).toBe(400);
+    currentAccess!.status = "suspended";
+    expect((await login()).status).toBe(400);
+    expect(access.markAdminLoginVerified).not.toHaveBeenCalled();
+    expect(d1.createSession).not.toHaveBeenCalled();
+  });
+
+  it("does not promote users from a forged login body", async () => {
+    credentials();
+    currentAccess!.role = "user";
+    const res = await login({ role: "admin", status: "active", admin_login_verified_at: "forged" });
+    expect(res.status).toBe(200);
+    expect(access.markAdminLoginVerified).not.toHaveBeenCalled();
+    expect(access.setUserStatus).not.toHaveBeenCalled();
+  });
+
+  it("strips reserved registration fields and never marks registration as admin proof", async () => {
+    vi.mocked(d1.findUserByEmail).mockResolvedValue(null);
+    vi.mocked(d1.createUser).mockResolvedValue(testUser);
+    vi.mocked(d1.createSession).mockResolvedValue({ token: "normal-token", expiresAt: "2099-01-01T00:00:00Z" });
+    const res = await appD1.request("/api/v2/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "normal@example.invalid", password: "password123", role: "admin", status: "active" }) }, env);
+    expect(res.status).toBe(200);
+    expect(d1.createUser).toHaveBeenCalledExactlyOnceWith(env, "normal@example.invalid", "hashed:password123");
+    expect(access.markAdminLoginVerified).not.toHaveBeenCalled();
+    expect(access.setUserStatus).not.toHaveBeenCalled();
+  });
+
+  it("strips reserved profile writes and private access metadata from responses", async () => {
+    vi.mocked(d1.getSessionUser).mockResolvedValue(testUser);
+    vi.mocked(d1.updateProfileD1).mockResolvedValue({ ...testUser, role: "admin", status: "suspended", password_hash: "private-hash" } as typeof testUser);
+    const res = await appD1.request("/api/v2/profile", { method: "PATCH", headers: { Authorization: "Bearer user-token", "Content-Type": "application/json" }, body: JSON.stringify({ full_name: "Updated", role: "admin", status: "active" }) }, env);
+    expect(res.status).toBe(200);
+    expect(d1.updateProfileD1).toHaveBeenCalledExactlyOnceWith(env, UUID, { full_name: "Updated" });
+    expect(await res.json()).toEqual(testUser);
+    expect(access.setUserStatus).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without leaking credential-lookup failures", async () => {
+    vi.mocked(d1.findUserByEmail).mockRejectedValue(new Error("secret database details"));
+    const res = await login();
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain("secret database details");
+    expect(access.markAdminLoginVerified).not.toHaveBeenCalled();
+  });
+});
+
+describe("v2 role rollout security", () => {
+  it("rejects legacy-only cookies in roles mode", async () => {
+    vi.mocked(d1.fetchUnverifiedD1).mockResolvedValue([]);
+    const res = await appD1.request("/api/v2/admin/submissions", { headers: { Cookie: await adminCookie() } }, { ...env, ADMIN_AUTH_MODE: "roles" });
+    expect(res.status).toBe(401);
+    expect(d1.fetchUnverifiedD1).not.toHaveBeenCalled();
+  });
+  it("does not exempt cookie auth from origin checks just because a bearer header exists", async () => {
+    const res = await appD1.request(`/api/v2/admin/submissions/${UUID}/publish`, {
+      method: "POST", headers: { Cookie: await adminCookie(), Origin: "https://attacker.example", Authorization: "Bearer invalid" },
+    }, env);
+    expect(res.status).toBe(403);
+    expect(d1.publishWorkshopD1).not.toHaveBeenCalled();
+  });
+});
+
+describe("account-admin bearer API", () => {
+  function accountAdmin() {
+    currentAccess = { user_id: UUID, role: "admin", status: "active", admin_login_verified_at: null };
+    vi.mocked(d1.getSessionUser).mockResolvedValue(testUser);
+    return { Authorization: "Bearer admin-token", "Content-Type": "application/json" };
+  }
+
+  it("authenticates actual bearer sessions without cookies and allows native-client origins", async () => {
+    const headers = { ...accountAdmin(), Origin: "https://native.example.invalid" };
+    const res = await appD1.request(`/api/v2/admin/submissions/${OTHER_UUID}/publish`, { method: "POST", headers }, { ...env, ADMIN_AUTH_MODE: "roles" });
+    expect(res.status).toBe(200);
+    expect(d1.getSessionUser).toHaveBeenCalledWith(expect.anything(), "admin-token");
+    expect(moderation.decideWorkshop).toHaveBeenCalledExactlyOnceWith(expect.anything(), { kind: "user", userId: UUID }, OTHER_UUID, "approved");
+    expect(access.markAdminLoginVerified).not.toHaveBeenCalled();
+  });
+
+  it.each(["normal", "suspended", "revoked", "expired"])("denies %s bearer sessions", async (state) => {
+    const headers = accountAdmin();
+    if (state === "normal" || state === "revoked") currentAccess!.role = "user";
+    if (state === "suspended") currentAccess!.status = "suspended";
+    if (state === "expired") vi.mocked(d1.getSessionUser).mockResolvedValue(null);
+    const res = await appD1.request(`/api/v2/admin/users/${OTHER_UUID}/status`, { method: "POST", headers, body: JSON.stringify({ status: "suspended" }) }, { ...env, ADMIN_AUTH_MODE: "roles" });
+    expect(res.status).toBe(401);
+    expect(access.setUserStatus).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to a legacy cookie after invalid bearer authentication", async () => {
+    vi.mocked(d1.getSessionUser).mockResolvedValue(null);
+    const res = await appD1.request("/api/v2/admin/submissions", { headers: { Cookie: await adminCookie(), Authorization: "Bearer invalid" } }, env);
+    expect(res.status).toBe(401);
+    expect(moderation.fetchPendingWorkshops).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on access DB failures without exposing details", async () => {
+    const headers = accountAdmin();
+    vi.mocked(env.DB.prepare).mockImplementationOnce(() => { throw new Error("private role DB details"); });
+    const res = await appD1.request("/api/v2/admin/submissions", { headers }, env);
+    expect(res.status).toBe(401);
+    expect(await res.text()).not.toContain("private role DB details");
+  });
+
+  it("requires a real actor for both new APIs in legacy mode", async () => {
+    for (const path of [`/api/v2/admin/submissions/${OTHER_UUID}/reject`, `/api/v2/admin/users/${OTHER_UUID}/status`]) {
+      const res = await appD1.request(path, { method: "POST", headers: { Cookie: await adminCookie(), "Content-Type": "application/json" }, body: JSON.stringify({ status: "suspended", reason: "duplicate" }) }, env);
+      expect(res.status).toBe(403);
+    }
+    expect(access.setUserStatus).not.toHaveBeenCalled();
+    expect(moderation.decideWorkshop).not.toHaveBeenCalled();
+  });
+
+  it("passes real actor identity and trims rejection reason", async () => {
+    const headers = accountAdmin();
+    const res = await appD1.request(`/api/v2/admin/submissions/${OTHER_UUID}/reject`, { method: "POST", headers, body: JSON.stringify({ reason: "  duplicate  ", userId: OTHER_UUID }) }, env);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(moderation.decideWorkshop).toHaveBeenCalledExactlyOnceWith(env, { kind: "user", userId: UUID }, OTHER_UUID, "rejected", "duplicate");
+  });
+
+  it.each(["", "  ", "x".repeat(501)])("rejects invalid reasons without a write", async (reason) => {
+    const headers = accountAdmin();
+    const res = await appD1.request(`/api/v2/admin/submissions/${OTHER_UUID}/reject`, { method: "POST", headers, body: JSON.stringify({ reason }) }, env);
+    expect(res.status).toBe(400);
+    expect(moderation.decideWorkshop).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 409] as const)("preserves controlled reject errors (%s)", async (status) => {
+    const headers = accountAdmin();
+    vi.mocked(moderation.decideWorkshop).mockResolvedValue({ ok: false, status, error: "Tidak tersedia" });
+    const res = await appD1.request(`/api/v2/admin/submissions/${OTHER_UUID}/reject`, { method: "POST", headers, body: JSON.stringify({ reason: "duplicate" }) }, env);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: "Tidak tersedia" });
+  });
+
+  it("passes actor identity and ignores client role promotion on status updates", async () => {
+    const headers = accountAdmin();
+    const res = await appD1.request(`/api/v2/admin/users/${OTHER_UUID}/status`, { method: "POST", headers, body: JSON.stringify({ status: "suspended", role: "admin", userId: OTHER_UUID }) }, env);
+    expect(res.status).toBe(200);
+    expect(access.setUserStatus).toHaveBeenCalledExactlyOnceWith(env, UUID, OTHER_UUID, "suspended");
+  });
+
+  it.each([404, 409] as const)("preserves controlled status errors (%s)", async (status) => {
+    const headers = accountAdmin();
+    vi.mocked(access.setUserStatus).mockResolvedValue({ ok: false, status, error: "Tidak tersedia" });
+    const res = await appD1.request(`/api/v2/admin/users/${OTHER_UUID}/status`, { method: "POST", headers, body: JSON.stringify({ status: "suspended" }) }, env);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: "Tidak tersedia" });
+  });
+
+  it("keeps status DB failures private", async () => {
+    const headers = accountAdmin();
+    vi.mocked(access.setUserStatus).mockRejectedValue(new Error("private database details"));
+    const res = await appD1.request(`/api/v2/admin/users/${OTHER_UUID}/status`, { method: "POST", headers, body: JSON.stringify({ status: "suspended" }) }, env);
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain("private database details");
+  });
+
+  it("never bypasses cookie-origin checks, even with a fully valid bearer", async () => {
+    const headers = { ...accountAdmin(), Cookie: "tb_access_token=admin-token", Origin: "https://attacker.example" };
+    const res = await appD1.request(`/api/v2/admin/submissions/${OTHER_UUID}/publish`, { method: "POST", headers }, env);
+    expect(res.status).toBe(403);
+    expect(moderation.decideWorkshop).not.toHaveBeenCalled();
+  });
+
+  it("reports partial failures and counts unique successful decisions only", async () => {
+    const headers = accountAdmin();
+    vi.mocked(moderation.decideWorkshop).mockResolvedValueOnce({ ok: true, status: "approved" }).mockResolvedValueOnce({ ok: false, status: 409, error: "Rejected" });
+    const res = await appD1.request("/api/v2/admin/bulk/publish", { method: "POST", headers, body: JSON.stringify({ ids: [UUID, OTHER_UUID, UUID] }) }, env);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ published: 1, failed: 1, failures: [{ id: OTHER_UUID, status: 409 }] });
+    expect(moderation.decideWorkshop).toHaveBeenCalledTimes(2);
+    expect(d1.bulkPublishD1).not.toHaveBeenCalled();
+  });
+
+  it("keeps unexpected bulk DB failures private and honest", async () => {
+    const headers = accountAdmin();
+    vi.mocked(moderation.decideWorkshop).mockRejectedValue(new Error("secret database path"));
+    const res = await appD1.request("/api/v2/admin/bulk/publish", { method: "POST", headers, body: JSON.stringify({ ids: [UUID] }) }, env);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ published: 0, failed: 1, failures: [{ id: UUID, status: 502 }] });
+  });
+});
+
 describe("admin routes", () => {
   it("GET /api/v2/admin/submissions rejects without an admin cookie", async () => {
     const res = await appD1.request("/api/v2/admin/submissions", {}, env);
@@ -462,7 +692,7 @@ describe("admin routes", () => {
     vi.mocked(d1.fetchUnverifiedD1).mockResolvedValue([]);
     const res = await appD1.request("/api/v2/admin/submissions", { headers: { Cookie: await adminCookie() } }, env);
     expect(res.status).toBe(200);
-    expect(d1.fetchUnverifiedD1).toHaveBeenCalled();
+    expect(moderation.fetchPendingWorkshops).toHaveBeenCalledWith(env);
   });
 
   it("POST .../publish rejects without an admin cookie, never touching the row", async () => {
@@ -478,7 +708,7 @@ describe("admin routes", () => {
       env,
     );
     expect(res.status).toBe(200);
-    expect(d1.publishWorkshopD1).toHaveBeenCalledWith(env, UUID);
+    expect(moderation.decideWorkshop).toHaveBeenCalledWith(env, { kind: "legacy", userId: null }, UUID, "approved");
   });
 
   it("POST .../publish rejects a non-UUID id before touching D1", async () => {
@@ -491,14 +721,14 @@ describe("admin routes", () => {
     expect(d1.publishWorkshopD1).not.toHaveBeenCalled();
   });
 
-  it("POST .../remove deletes the row with a valid admin cookie", async () => {
+  it("POST .../remove disables unaudited deletion even for admins", async () => {
     const res = await appD1.request(
       `/api/v2/admin/submissions/${UUID}/remove`,
       { method: "POST", headers: { Cookie: await adminCookie() } },
       env,
     );
-    expect(res.status).toBe(200);
-    expect(d1.removeWorkshopD1).toHaveBeenCalledWith(env, UUID);
+    expect(res.status).toBe(409);
+    expect(d1.removeWorkshopD1).not.toHaveBeenCalled();
   });
 
   it("bulk publish drops non-UUID entries and rejects an empty result", async () => {
@@ -526,7 +756,7 @@ describe("admin routes", () => {
       env,
     );
     expect(res.status).toBe(200);
-    expect(d1.bulkPublishD1).toHaveBeenCalledWith(env, [UUID]);
+    expect(moderation.decideWorkshop).toHaveBeenCalledExactlyOnceWith(env, { kind: "legacy", userId: null }, UUID, "approved");
   });
 
   it("bulk remove requires an admin cookie", async () => {

@@ -1,6 +1,6 @@
 import { SITE_URL } from "../lib/site";
 import { esc } from "./escape";
-import { navLink, navigationDrawer, notice } from "./components";
+import { navLink, navigationDrawer, notice, type AdminViewActor } from "./components";
 export { esc } from "./escape";
 export { field, checkbox } from "./components";
 
@@ -8,6 +8,7 @@ interface LayoutOptions {
   title: string;
   active: string;
   admin?: boolean;
+  adminActor?: AdminViewActor;
   user?: string;
   bodyClass?: string;
   scripts?: string[];
@@ -38,14 +39,16 @@ export function layout(opts: LayoutOptions, body: string): string {
 
   const link = (href: string, label: string, key: string) => navLink(href, label, active === key);
 
-  const publicLinks = `${link("/", "Peta", "home")}${link("/submit", "Tambah bengkel", "submit")}`;
+  const accountAdmin = admin && opts.adminActor?.kind === "user";
+  const publicLinks = `${link("/", "Peta", "home")}${link("/submit", "Tambah bengkel", "submit")}${user || accountAdmin ? link("/my-submissions", "Kiriman saya", "my-submissions") : ""}`;
 
   let authLinks: string;
   if (admin) {
     authLinks =
       link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") +
       link("/admin/users", "Pengguna", "users") + link("/admin/reviews", "Ulasan", "reviews") +
-      navLink("/api/admin/logout", "Keluar", false, true);
+      `<span class="session-label">${accountAdmin ? "Admin akun" : "Pemulihan legacy"}</span>` +
+      navLink(accountAdmin ? "/api/auth/logout" : "/api/admin/logout", "Keluar", false, true);
   } else if (user) {
     authLinks = navLink("/api/auth/logout", "Keluar", false, true);
   } else {
@@ -70,7 +73,7 @@ export function layout(opts: LayoutOptions, body: string): string {
 
   // HTMX restores the history element's innerHTML, not its attributes. Keep
   // the privacy opt-out inside that content so Back cannot drop the boundary.
-  const privatePage = admin || user || ["login", "register"].includes(active);
+  const privatePage = admin || user || ["login", "register", "my-submissions"].includes(active);
   const main = `<main id="main" tabindex="-1"${privatePage ? ' hx-history="false"' : ""} class="${noContainer ? "" : "page-container"}">${body}</main>`;
   const footer = `
     <footer class="site-footer">
@@ -83,7 +86,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="${esc(description)}" />
-  ${admin ? `<meta name="robots" content="noindex" />` : ""}
+  ${privatePage ? `<meta name="robots" content="noindex" />` : ""}
   ${canonical ? `<link rel="canonical" href="${esc(canonical)}" />` : ""}
   <meta name="theme-color" content="#8A2BE2" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />

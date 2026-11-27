@@ -4,9 +4,35 @@
   if (window.TambalBanUI) { window.TambalBanUI.init(); return; }
   const maps = new Map();
   const dialogs = new WeakSet();
+  let rejectOwner = null;
+  const rejectionRequests = new WeakMap();
+  const bulkQueues = new WeakMap();
+  function clearRejection(restoreFocus = true) {
+    const owner = rejectOwner;
+    if (!owner) return;
+    rejectOwner = null;
+    owner.form.removeAttribute('hx-post');
+    const reason = owner.form.elements.reason;
+    reason.value = ''; reason.defaultValue = ''; reason.setCustomValidity('');
+    owner.dialog.querySelector('[data-reject-feedback]').textContent = '';
+    if (owner.dialog.open) owner.dialog.close();
+    if (restoreFocus) (owner.trigger.isConnected ? owner.trigger : byId('main'))?.focus({ preventScroll: true });
+  }
+  function openRejection(trigger) {
+    const dialog = byId('reject-dialog');
+    if (!dialog || !trigger.isConnected) return;
+    clearRejection(false);
+    const form = dialog.querySelector('[data-reject-form]');
+    form.setAttribute('hx-post', trigger.dataset.rejectUrl);
+    rejectOwner = { dialog, form, trigger, xhr: null };
+    text('reject-title', `Tolak ${trigger.dataset.rejectName}`);
+    // Reprocess only when the selected endpoint changes; HTMX owns the request.
+    window.htmx?.process(form);
+    dialog.showModal(); form.elements.reason.focus();
+  }
   let leafletPromise;
   let pagination = null;
-  let bulkController = null;
+
   const byId = id => document.getElementById(id);
   const text = (id, value) => { const el = byId(id); if (el) el.textContent = value; };
   const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -14,10 +40,21 @@
   const inIndonesia = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && lat >= -11 && lat <= 6 && lon >= 95 && lon <= 141;
   const services = { motorcycle_tyres: 'Ban motor', car_tyres: 'Ban mobil', truck_tyres: 'Ban truk', tubeless_repair: 'Tambal tubeless', vulcanizer: 'Vulkanisir', balancing: 'Balancing', spooring: 'Spooring', roadside_service: 'Servis panggilan' };
   const boostedLink = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"';
+  function normalizeIndonesianWhatsapp(s) {
+    if (typeof s !== 'string' || !s.trim() || !/^[0-9+\s().-]+$/.test(s.trim())) return null;
+    let d = s.replace(/[^0-9]/g, '');
+    if (d.startsWith('08')) d = '62' + d.slice(1);
+    if (!d.startsWith('62') || d.length - 2 < 7 || d.length > 16) return null;
+    return d;
+  }
+  function dialablePhoneValue(s) {
+    if (typeof s !== 'string' || !s.trim() || !/^[0-9+\s().-]+$/.test(s.trim()) || s.replace(/[^0-9]/g, '').length < 7) return null;
+    return s;
+  }
   function contactLinks(row) {
     const result = [];
-    const whatsapp = String(row.whatsapp || '').replace(/\D/g, '');
-    const phone = String(row.phone || '').replace(/[^+\d()-]/g, '');
+    const whatsapp = normalizeIndonesianWhatsapp(row.whatsapp);
+    const phone = dialablePhoneValue(row.phone);
     if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" class="contact-link">WhatsApp</a>`);
     if (phone) result.push(`<a href="tel:${escape(phone)}" class="contact-link">Telepon</a>`);
     // A persisted URL is still untrusted. Escaping alone cannot block javascript:.
@@ -86,6 +123,7 @@
     const query = byId('q')?.value.trim();
     if (query) params.set('search', query);
     busy(true);
+    const empty = byId('discovery-empty'); if (empty) empty.hidden = true;
     text('map-hint', 'Memuat lokasi bengkel…');
     const retry = byId('retry-map'); if (retry) retry.hidden = true;
     try {
@@ -102,6 +140,7 @@
         state.markers.set(row.id, marker);
       }
       text('count', rows.length + ' bengkel di area peta');
+      if (empty) empty.hidden = rows.length !== 0;
       text('map-hint', rows.length ? 'Pilih bengkel untuk detail atau hubungi langsung.' : 'Belum ada bengkel di area ini. Geser peta, ubah pencarian, atau tambah lokasi bengkel.');
       const list = byId('results-list');
       if (list) { list.innerHTML = rows.map(resultRow).join(''); window.htmx?.process(list); }
@@ -151,6 +190,35 @@
       if (!alive(state) || attempt !== state.locationAttempt) return;
       text(status, error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.');
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+  }
+  async function findArea() {
+    const state = discovery(); const query = byId('area-query')?.value.trim();
+    if (!state) { text('area-status', 'Peta belum siap. Tunggu peta dimuat atau coba lagi.'); return; }
+    if (!query || query.length < 3 || query.length > 200) { text('area-status', 'Masukkan 3–200 karakter nama kota atau daerah.'); return; }
+    // City lookup and device location are competing intents: the newest wins.
+    state.locationAttempt++;
+    state.geocodeController?.abort();
+    const controller = new AbortController(); state.geocodeController = controller;
+    const form = byId('discovery-area'); form?.setAttribute('aria-busy', 'true');
+    text('location-status', '');
+    text('area-status', 'Mencari area…');
+    try {
+      const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const rows = await response.json();
+      if (!alive(state) || state.geocodeController !== controller) return;
+      if (!Array.isArray(rows) || !rows.length) { text('area-status', 'Area tidak ditemukan. Coba nama kota atau daerah yang lebih spesifik.'); return; }
+      const row = rows[0];
+      if (!inIndonesia(row.lat, row.lon)) { text('area-status', 'Hasil di luar Indonesia. Cari kota atau daerah di Indonesia.'); return; }
+      state.map.setView([row.lat, row.lon], 12, { animate: !reducedMotion() });
+      // Also refresh when the searched city is already at the map center.
+      schedule(state);
+      text('area-status', 'Area peta: ' + (row.display_name || query) + '. Pilih bengkel dari daftar.');
+    } catch (error) {
+      if (alive(state) && state.geocodeController === controller && error.name !== 'AbortError') text('area-status', 'Gagal mencari area. Periksa koneksi lalu coba lagi.');
+    } finally {
+      if (alive(state) && state.geocodeController === controller) form?.setAttribute('aria-busy', 'false');
+    }
   }
   async function geocode() {
     const state = picker(); const query = byId('addr')?.value.trim();
@@ -277,6 +345,9 @@
   }
   function init(options = {}) {
     window.basecoat?.initAll(options);
+    if (rejectOwner && (options.force || !rejectOwner.dialog.isConnected || !rejectOwner.trigger.isConnected)) clearRejection(false);
+    const rejectionDialog = byId('reject-dialog');
+    if (rejectionDialog && rejectOwner?.dialog !== rejectionDialog) rejectionDialog.removeAttribute('open');
     for (const [form, controller] of uploads) if (!form.isConnected) { controller.abort(); uploads.delete(form); }
     restoreSubmissionDraft();
     for (const state of maps.values()) { if (!state.container.isConnected) destroy(state); else resize(state); }
@@ -301,39 +372,32 @@
       pagination?.controller?.abort();
       pagination = { list, busy: false, filtering: false, filters: list.dataset.filters ?? currentAdminFilters(), exhausted: list.dataset.exhausted === 'true' };
     }
+    updateQueueState();
     updateBulkBar();
   }
   function dispose(target) {
+    if (rejectOwner && (!target || target === rejectOwner.dialog || target.contains?.(rejectOwner.dialog))) clearRejection(false);
     for (const [form, controller] of uploads) if (!target || target === form || target.contains?.(form)) { controller.abort(); uploads.delete(form); }
     for (const state of Array.from(maps.values())) if (!target || target === state.container || target.contains?.(state.container)) destroy(state);
     if (!target || target.id === 'page-shell' || target.id === 'data-wrap') { pagination?.controller?.abort(); pagination = null; }
-    if (!target || target.id === 'page-shell') { bulkController?.abort(); bulkController = null; }
+
   }
   function selectedIds() { return Array.from(document.querySelectorAll('.q-cb:checked')).map(box => box.dataset.id); }
+  function updateQueueState() {
+    const queue = byId('queue');
+    if (!queue) return;
+    const count = queue.querySelectorAll('li[data-id]').length;
+    const heading = document.querySelector('#main h1');
+    if (heading) heading.textContent = `Antrian kiriman (${count})`;
+    if (!count && !queue.querySelector('.queue-empty')) queue.innerHTML = '<li class="card queue-empty">Tidak ada kiriman menunggu.</li>';
+  }
   function updateBulkBar() {
     const bar = byId('bulk-bar'); if (!bar) return;
     const ids = selectedIds(); bar.classList.toggle('hidden', !ids.length); text('bulk-count', ids.length + ' dipilih');
     const all = document.querySelector('[data-select-all]');
     if (all) { const total = document.querySelectorAll('.q-cb').length; all.checked = total > 0 && ids.length === total; all.indeterminate = ids.length > 0 && ids.length < total; }
   }
-  async function bulk(action) {
-    if (bulkController) return;
-    const ids = selectedIds(); const queue = byId('queue'); if (!ids.length || !queue) return;
-    if (action === 'remove' && !window.confirm('Hapus ' + ids.length + ' kiriman?')) return;
-    const controller = new AbortController(); bulkController = controller;
-    const buttons = Array.from(document.querySelectorAll('#bulk-bar button')); buttons.forEach(button => { button.disabled = true; });
-    try {
-      const response = await fetch('/api/admin/bulk/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }), signal: controller.signal });
-      if (!response.ok) throw new Error();
-      if (!queue.isConnected || bulkController !== controller) return;
-      queue.querySelectorAll('li[data-id]').forEach(row => { if (ids.includes(row.dataset.id)) row.remove(); });
-      const count = queue.querySelectorAll('li[data-id]').length;
-      const heading = document.querySelector('#main h1'); if (heading) heading.textContent = 'Antrian kiriman (' + count + ')';
-      if (!count) queue.innerHTML = '<li class="card queue-empty">Tidak ada kiriman menunggu.</li>';
-      updateBulkBar(); toast(ids.length + (action === 'publish' ? ' kiriman diterbitkan.' : ' kiriman dihapus.'));
-    } catch (error) { if (queue.isConnected && error.name !== 'AbortError') toast('Gagal memproses kiriman. Muat ulang antrian dan coba lagi.', true); }
-    finally { if (bulkController === controller) bulkController = null; buttons.forEach(button => { if (button.isConnected) button.disabled = false; }); }
-  }
+
   async function loadMore() {
     const state = pagination; const button = byId('load-more');
     if (!state || state.busy || state.filtering || !button) return;
@@ -370,18 +434,29 @@
     const navigation = event.target.closest?.('dialog a'); if (navigation) navigation.closest('dialog')?.close();
     const button = event.target.closest?.('[data-action]'); if (!button) return;
     const action = button.dataset.action;
+    if (action === 'reject-submission') { openRejection(button); return; }
+    if (action === 'cancel-rejection') { clearRejection(); return; }
     if (action === 'retry-map') { init(); refresh(); }
-    else if (action === 'locate') locate();
+    else if (action === 'locate') {
+      const state = discovery();
+      if (state) { state.geocodeController?.abort(); state.geocodeController = null; byId('discovery-area')?.setAttribute('aria-busy', 'false'); text('area-status', 'Cari kota atau gunakan lokasi perangkat. Tidak perlu masuk.'); }
+      locate();
+    }
+    else if (action === 'clear-search') { if (byId('q')) byId('q').value = ''; refresh(); }
+    else if (action === 'expand-area') { const state = discovery(); if (state) { state.map.zoomOut(2, { animate: !reducedMotion() }); schedule(state); } }
     else if (action === 'select-workshop') selectWorkshop(button.dataset.id);
     else if (action === 'geocode') geocode();
-    else if (action === 'bulk-publish') bulk('publish');
-    else if (action === 'bulk-remove') bulk('remove');
+
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }
     else if (action === 'load-more') loadMore();
     else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); button.textContent = visible ? 'Sembunyikan password' : 'Tampilkan password'; } }
   });
-  document.addEventListener('submit', event => { if (event.target.id === 'discovery-search') { event.preventDefault(); refresh(); } });
+  document.addEventListener('submit', event => {
+    if (event.target.id === 'discovery-search') { event.preventDefault(); refresh(); }
+    if (event.target.id === 'discovery-area') { event.preventDefault(); findArea(); }
+  });
   document.addEventListener('input', event => {
+    if (event.target.id === 'rejection-reason') event.target.setCustomValidity(event.target.value.trim() ? '' : 'Isi alasan penolakan.');
     if (event.target.id === 'q') { const state = discovery(); if (state) schedule(state); }
   });
   document.addEventListener('change', event => {
@@ -391,7 +466,23 @@
     if (event.target.matches?.('.q-cb, [data-select-all]')) updateBulkBar();
   });
   document.addEventListener('keydown', event => { if (event.target.id === 'addr' && event.key === 'Enter') { event.preventDefault(); geocode(); } });
+  document.addEventListener('close', event => {
+    if (event.target === rejectOwner?.dialog) clearRejection();
+  }, true);
+  document.addEventListener('submit', event => {
+    if (!event.target.matches?.('[data-reject-form]')) return;
+    const reason = event.target.elements.reason;
+    const valid = reason.value.trim().length > 0 && reason.value.trim().length <= 500;
+    reason.setCustomValidity(valid ? '' : 'Isi alasan penolakan, maksimal 500 karakter.');
+    if (!valid) { event.preventDefault(); event.stopImmediatePropagation(); reason.reportValidity(); }
+  }, true);
   document.addEventListener('htmx:beforeRequest', event => {
+    if (event.detail.elt?.matches?.('[data-bulk-action]')) bulkQueues.set(event.detail.xhr, byId('queue'));
+    if (rejectOwner && event.detail.elt === rejectOwner.form) {
+      rejectOwner.xhr = event.detail.xhr;
+      rejectionRequests.set(event.detail.xhr, rejectOwner);
+      rejectOwner.dialog.querySelector('[data-reject-feedback]').textContent = '';
+    }
     if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
       pagination?.controller?.abort();
       if (pagination) {
@@ -402,6 +493,17 @@
     }
   });
   document.addEventListener('htmx:afterRequest', event => {
+    const queue = bulkQueues.get(event.detail.xhr);
+    const status = event.detail.xhr?.status;
+    if (queue?.isConnected && queue === byId('queue') && ((status >= 200 && status < 300) || status === 409)) {
+      // Partial success needs a real readback too. Never infer the changed IDs.
+      window.htmx?.ajax('GET', '/admin', { target: '#queue', select: '#queue', swap: 'outerHTML' });
+    }
+    const owner = rejectionRequests.get(event.detail.xhr);
+    if (owner && owner === rejectOwner && owner.dialog.isConnected) {
+      if (event.detail.successful) clearRejection();
+      else owner.dialog.querySelector('[data-reject-feedback]').textContent = byId('toast')?.textContent.trim() || 'Permintaan gagal. Alasan tetap disimpan; periksa koneksi dan coba lagi.';
+    }
     if (pagination && pagination.filterXhr === event.detail.xhr) {
       pagination.filtering = false;
       const button = byId('load-more'); if (button) button.disabled = pagination.busy;
@@ -414,11 +516,17 @@
     }
   });
   document.addEventListener('htmx:configRequest', event => {
+    if (event.detail.elt?.matches?.('[data-bulk-action]')) event.detail.parameters.ids = selectedIds();
+    if (event.detail.elt?.matches?.('[data-reject-form]')) event.detail.parameters.reason = String(event.detail.parameters.reason ?? '').trim();
     if (event.detail.path === '/api/admin/workshops') {
       for (const name of ['search', 'verified', 'source']) if (event.detail.parameters[name] === '') delete event.detail.parameters[name];
     }
   });
   document.addEventListener('htmx:beforeSwap', event => {
+    const owner = rejectionRequests.get(event.detail.xhr);
+    if (owner && (owner !== rejectOwner || !owner.dialog.isConnected)) {
+      event.detail.shouldSwap = false; event.detail.staleRejection = true; return;
+    }
     if (event.detail.shouldSwap === false) return;
     const target = event.detail.target;
     if (target?.id === 'data-list' && pagination?.filterXhr && event.detail.xhr !== pagination.filterXhr) {
@@ -464,8 +572,18 @@
     // Only authored API form fragments accept 4xx/5xx. Never replace the shell
     // with an error body selected as if it were a successful page navigation.
     window.htmx.config.responseHandling = [{ code: '204', swap: false }, { code: '[23]..', swap: true }, { code: '[45]..', swap: false, error: true }, { code: '...', swap: false }];
-    document.addEventListener('htmx:beforeSwap', event => { if (event.detail.target?.id === 'toast') { event.detail.shouldSwap = true; event.detail.isError = false; } });
+    document.addEventListener('htmx:beforeSwap', event => {
+      if (event.detail.target?.id !== 'toast' || event.detail.staleRejection) return;
+      event.detail.shouldSwap = true; event.detail.isError = false;
+      // Old recovery routes author #toast out-of-band. Do not overwrite that
+      // exact server message with an empty normal swap after OOB processing.
+      const response = event.detail.serverResponse ?? event.detail.xhr?.responseText;
+      if (response) {
+        const fragment = document.createElement('template'); fragment.innerHTML = response;
+        if (fragment.content.querySelector('#toast[hx-swap-oob]')) event.detail.swapOverride = 'none';
+      }
+    });
   }
-  window.TambalBanUI = Object.freeze({ init, dispose, refresh });
+  window.TambalBanUI = Object.freeze({ init, dispose, refresh, contact: Object.freeze({ normalizeIndonesianWhatsapp, dialablePhoneValue }) });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init()); else init();
 })();

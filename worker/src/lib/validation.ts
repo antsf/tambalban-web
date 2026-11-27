@@ -7,6 +7,10 @@ export const INDONESIA_BOUNDS = {
   maxLng: 141.0,
 } as const;
 
+export function isIndonesiaCoordinate(lat: number, lon: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lon) && isInsideIndonesia(lat, lon);
+}
+
 function isInsideIndonesia(lat: number, lon: number): boolean {
   return (
     lat >= INDONESIA_BOUNDS.minLat &&
@@ -90,6 +94,14 @@ export const adminDataQuerySchema = z.object({
 
 export const adminUsersQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
+});
+
+export const adminUserStatusSchema = z.object({
+  status: z.enum(["active", "suspended"]),
+});
+
+export const rejectSubmissionSchema = z.object({
+  reason: z.string().trim().min(1, "Alasan wajib diisi").max(500),
 });
 
 export const adminReviewsQuerySchema = z.object({

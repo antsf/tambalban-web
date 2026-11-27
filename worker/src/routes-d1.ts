@@ -3,13 +3,17 @@ import type { Context } from "hono";
 import type { Env } from "./lib/env";
 import * as d1 from "./lib/d1";
 import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
-import { isAdmin } from "./lib/admin-auth";
+import { getAdminActor, getUserAccess, markAdminLoginVerified, setUserStatus, fetchAdminUsersAccess } from "./lib/access";
+import { decideWorkshop, fetchPendingWorkshops } from "./lib/moderation";
 import {
   loginSchema,
   bboxSchema,
   submissionSchema,
   reviewSchema,
   profileUpdateSchema,
+  adminUserStatusSchema,
+  adminUsersQuerySchema,
+  rejectSubmissionSchema,
   adminDataQuerySchema,
 } from "./lib/validation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
@@ -30,12 +34,35 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const appD1 = new Hono<{ Bindings: Env }>();
 
+appD1.use("/api/v2/admin/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  // Header presence is not authentication: ambient cookies keep their CSRF boundary.
+  if (c.req.header("Cookie") && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origin = c.req.header("Origin");
+    const referer = c.req.header("Referer");
+    let allowed = c.req.header("Sec-Fetch-Site") !== "cross-site";
+    try {
+      if (origin !== undefined) allowed &&= origin === new URL(c.req.url).origin;
+      else if (referer) allowed &&= new URL(referer).origin === new URL(c.req.url).origin;
+    } catch { allowed = false; }
+    if (!allowed) return c.json({ error: "Forbidden origin" }, 403);
+  }
+  await next();
+});
+
+// Private access metadata/password hashes are never part of the ordinary API DTO.
+function publicUser(user: d1.UserRow): d1.UserRow {
+  const { id, email, username, full_name, phone, avatar_url, created_at, updated_at } = user;
+  return { id, email, username, full_name, phone, avatar_url, created_at, updated_at };
+}
+
 async function bearerUser(c: Context<{ Bindings: Env }>) {
   const header = c.req.header("Authorization");
   if (!header?.startsWith("Bearer ")) return null;
   const token = header.slice("Bearer ".length).trim();
   if (!token) return null;
-  return d1.getSessionUser(c.env, token);
+  try { return await d1.getSessionUser(c.env, token); }
+  catch { return null; }
 }
 
 appD1.post("/api/v2/auth/register", async (c) => {
@@ -57,7 +84,7 @@ appD1.post("/api/v2/auth/register", async (c) => {
   const passwordHash = await d1.hashPassword(parsed.data.password);
   const user = await d1.createUser(c.env, parsed.data.email, passwordHash);
   const session = await d1.createSession(c.env, user.id);
-  return c.json({ token: session.token, expires_at: session.expiresAt, user });
+  return c.json({ token: session.token, expires_at: session.expiresAt, user: publicUser(user) });
 });
 
 appD1.post("/api/v2/auth/login", async (c) => {
@@ -73,8 +100,11 @@ appD1.post("/api/v2/auth/login", async (c) => {
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Input tidak valid" }, 400);
 
+  try {
   const found = await d1.findUserByEmail(c.env, parsed.data.email);
   if (!found) return c.json({ error: "Email/password salah" }, 400);
+  const access = await getUserAccess(c.env, found.id);
+  if (!access || access.status !== "active") return c.json({ error: "Email/password salah" }, 400);
 
   if (found.password_hash === null) {
     // Migrated user, no D1 password yet — verify against the still-live Supabase Auth,
@@ -88,8 +118,10 @@ appD1.post("/api/v2/auth/login", async (c) => {
   }
 
   const { password_hash: _unused, ...user } = found;
+  if (access.role === "admin") await markAdminLoginVerified(c.env, found.id);
   const session = await d1.createSession(c.env, user.id);
-  return c.json({ token: session.token, expires_at: session.expiresAt, user });
+  return c.json({ token: session.token, expires_at: session.expiresAt, user: publicUser(user) });
+  } catch { return c.json({ error: "Gagal masuk. Coba lagi nanti." }, 502); }
 });
 
 appD1.post("/api/v2/auth/logout", async (c) => {
@@ -103,7 +135,7 @@ appD1.post("/api/v2/auth/logout", async (c) => {
 appD1.get("/api/v2/profile", async (c) => {
   const user = await bearerUser(c);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
-  return c.json(user);
+  return c.json(publicUser(user));
 });
 
 appD1.get("/api/v2/workshops", async (c) => {
@@ -264,21 +296,34 @@ appD1.patch("/api/v2/profile", async (c) => {
 
   try {
     const row = await d1.updateProfileD1(c.env, user.id, parsed.data);
-    return c.json(row);
+    return c.json(publicUser(row));
   } catch {
     return c.json({ error: "Gagal memperbarui profil." }, 502);
   }
 });
 
-// ---------- admin (same isAdmin() HMAC-cookie gate as routes.ts — browser-only, not bearer) ----------
+// ---------- admin (live role/status checks for both transports) ----------
 
-const adminGateD1 = async (c: Context<{ Bindings: Env }>): Promise<boolean> =>
-  isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET);
+async function adminActorD1(c: Context<{ Bindings: Env }>) {
+  try {
+    const authorization = c.req.header("Authorization");
+    if (authorization !== undefined) {
+      const match = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization);
+      if (!match) return null;
+      // Fixed helper API reads the user cookie. Pass only the actual opaque bearer
+      // token; never fall back to ambient legacy/admin cookies on bearer failure.
+      return await getAdminActor(c.env, `tb_access_token=${match[1]}`);
+    }
+    return await getAdminActor(c.env, c.req.header("Cookie"));
+  } catch { return null; }
+}
+
+const adminGateD1 = async (c: Context<{ Bindings: Env }>): Promise<boolean> => !!(await adminActorD1(c));
 
 appD1.get("/api/v2/admin/submissions", async (c) => {
   if (!(await adminGateD1(c))) return c.json({ error: "Unauthorized" }, 401);
   try {
-    return c.json(await d1.fetchUnverifiedD1(c.env));
+    return c.json(await fetchPendingWorkshops(c.env));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -304,11 +349,13 @@ appD1.get("/api/v2/admin/workshops", async (c) => {
 
 /** Admin-only, one-way — no un-publish route, matching routes.ts's contract exactly. */
 appD1.post("/api/v2/admin/submissions/:id/publish", async (c) => {
-  if (!(await adminGateD1(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await adminActorD1(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await d1.publishWorkshopD1(c.env, id);
+    const result = await decideWorkshop(c.env, actor, id, "approved");
+    if (!result.ok) return c.json({ error: result.error }, result.status);
     return c.body(null, 200);
   } catch {
     return c.json({ error: "Gagal menerbitkan." }, 502);
@@ -319,21 +366,17 @@ appD1.post("/api/v2/admin/submissions/:id/remove", async (c) => {
   if (!(await adminGateD1(c))) return c.json({ error: "Unauthorized" }, 401);
   const id = c.req.param("id");
   if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
-  try {
-    await d1.removeWorkshopD1(c.env, id);
-    return c.body(null, 200);
-  } catch {
-    return c.json({ error: "Gagal menghapus." }, 502);
-  }
+  return c.json({ error: "Penghapusan dinonaktifkan. Gunakan penolakan dengan alasan." }, 409);
 });
 
 function validUuids(body: unknown): string[] {
   const ids = body && typeof body === "object" ? (body as Record<string, unknown>).ids : undefined;
-  return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
+  return [...new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [])];
 }
 
 appD1.post("/api/v2/admin/bulk/publish", async (c) => {
-  if (!(await adminGateD1(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await adminActorD1(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -342,12 +385,16 @@ appD1.post("/api/v2/admin/bulk/publish", async (c) => {
   }
   const ids = validUuids(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
-  try {
-    await d1.bulkPublishD1(c.env, ids);
-    return c.json({ published: ids.length });
-  } catch {
-    return c.json({ error: "Gagal menerbitkan." }, 502);
+  let published = 0;
+  const failures: { id: string; status: number }[] = [];
+  for (const id of ids) {
+    try {
+      const result = await decideWorkshop(c.env, actor, id, "approved");
+      if (result.ok) published++;
+      else failures.push({ id, status: result.status });
+    } catch { failures.push({ id, status: 502 }); }
   }
+  return failures.length ? c.json({ published, failed: failures.length, failures }, 409) : c.json({ published });
 });
 
 appD1.post("/api/v2/admin/bulk/remove", async (c) => {
@@ -360,10 +407,47 @@ appD1.post("/api/v2/admin/bulk/remove", async (c) => {
   }
   const ids = validUuids(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
+  return c.json({ error: "Penghapusan dinonaktifkan. Gunakan penolakan dengan alasan." }, 409);
+});
+
+appD1.get("/api/v2/admin/users", async (c) => {
+  if (!(await adminGateD1(c))) return c.json({ error: "Unauthorized" }, 401);
+  const parsed = adminUsersQuerySchema.safeParse(c.req.query());
+  if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
+  try { return c.json(await fetchAdminUsersAccess(c.env, parsed.data.search)); }
+  catch { return c.json({ error: "Gagal memuat pengguna." }, 502); }
+});
+
+appD1.post("/api/v2/admin/users/:id/status", async (c) => {
+  const actor = await adminActorD1(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  if (actor.kind !== "user") return c.json({ error: "Masuk dengan akun admin diperlukan." }, 403);
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
+  const parsed = adminUserStatusSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "Status tidak valid" }, 400);
   try {
-    await d1.bulkRemoveD1(c.env, ids);
-    return c.json({ removed: ids.length });
-  } catch {
-    return c.json({ error: "Gagal menghapus." }, 502);
-  }
+    const result = await setUserStatus(c.env, actor.userId, id, parsed.data.status);
+    if (!result.ok) return c.json({ error: result.error }, result.status);
+    return c.json({ ok: true });
+  } catch { return c.json({ error: "Gagal memperbarui status." }, 502); }
+});
+
+appD1.post("/api/v2/admin/submissions/:id/reject", async (c) => {
+  const actor = await adminActorD1(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  if (actor.kind !== "user") return c.json({ error: "Masuk dengan akun admin diperlukan." }, 403);
+  const id = c.req.param("id");
+  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
+  const parsed = rejectSubmissionSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "Alasan wajib diisi (maksimal 500 karakter)." }, 400);
+  try {
+    const result = await decideWorkshop(c.env, actor, id, "rejected", parsed.data.reason);
+    if (!result.ok) return c.json({ error: result.error }, result.status);
+    return c.json({ ok: true });
+  } catch { return c.json({ error: "Gagal menolak kiriman." }, 502); }
 });

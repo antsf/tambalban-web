@@ -7,6 +7,10 @@ import {
   adminDataQuerySchema,
   adminUsersQuerySchema,
   adminReviewsQuerySchema,
+  adminUserStatusSchema,
+  rejectSubmissionSchema,
+  profileUpdateSchema,
+  isIndonesiaCoordinate,
 } from "./validation";
 
 const validSubmission = {
@@ -16,6 +20,26 @@ const validSubmission = {
   city: "Jakarta",
   motorcycle_tyres: true,
 };
+
+describe("admin moderation validation", () => {
+  it("requires a trimmed, nonempty reason of at most 500 characters", () => {
+    expect(rejectSubmissionSchema.parse({ reason: "  duplicate  " })).toEqual({ reason: "duplicate" });
+    for (const reason of [undefined, null, "", "   ", "x".repeat(501), 42]) {
+      expect(rejectSubmissionSchema.safeParse({ reason }).success).toBe(false);
+    }
+    expect(rejectSubmissionSchema.safeParse({ reason: "x".repeat(500) }).success).toBe(true);
+  });
+  it("allows status changes only, not client-controlled role promotion", () => {
+    expect(adminUserStatusSchema.parse({ status: "active", role: "admin" })).toEqual({ status: "active" });
+    expect(adminUserStatusSchema.parse({ status: "suspended" })).toEqual({ status: "suspended" });
+    expect(adminUserStatusSchema.safeParse({ status: "admin" }).success).toBe(false);
+  });
+  it("strips reserved role/status/audit fields from account and profile inputs", () => {
+    const reserved = { role: "admin", status: "active", admin_login_verified_at: "forged" };
+    expect(loginSchema.parse({ email: "user@example.invalid", password: "password123", ...reserved })).toEqual({ email: "user@example.invalid", password: "password123" });
+    expect(profileUpdateSchema.parse({ full_name: "Name", ...reserved })).toEqual({ full_name: "Name" });
+  });
+});
 
 describe("submissionSchema", () => {
   it("accepts a valid in-bounds submission", () => {
@@ -151,5 +175,23 @@ describe("adminReviewsQuerySchema", () => {
   });
   it("rejects a rating out of 1..5", () => {
     expect(adminReviewsQuerySchema.safeParse({ rating: 6 }).success).toBe(false);
+  });
+});
+
+describe("isIndonesiaCoordinate", () => {
+  it("accepts finite coordinates inside the Indonesia bounds, including the boundary", () => {
+    expect(isIndonesiaCoordinate(-6.2, 106.8)).toBe(true);
+    expect(isIndonesiaCoordinate(-11, 95)).toBe(true);
+    expect(isIndonesiaCoordinate(6, 141)).toBe(true);
+  });
+
+  it("rejects non-finite and out-of-bounds coordinates", () => {
+    expect(isIndonesiaCoordinate(Number.NaN, 106.8)).toBe(false);
+    expect(isIndonesiaCoordinate(-6.2, Number.POSITIVE_INFINITY)).toBe(false);
+    expect(isIndonesiaCoordinate(-6.2, Number.NEGATIVE_INFINITY)).toBe(false);
+    expect(isIndonesiaCoordinate(-11.1, 106.8)).toBe(false);
+    expect(isIndonesiaCoordinate(6.1, 106.8)).toBe(false);
+    expect(isIndonesiaCoordinate(-6.2, 94.9)).toBe(false);
+    expect(isIndonesiaCoordinate(-6.2, 141.1)).toBe(false);
   });
 });

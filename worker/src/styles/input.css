@@ -65,6 +65,23 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
 .search-toolbar { display: flex; align-items: flex-end; gap: 10px; }
 .search-field { flex: 1; min-width: 0; }
 .search-field label { display: block; font-size: .75rem; font-weight: 600; margin-bottom: 6px; }
+.discovery-heading { flex-wrap: wrap; }
+.discovery-promise { color: var(--primary); font-size: .75rem; font-weight: 600; }
+.discovery-locator { display: flex; align-items: flex-end; gap: 12px; padding: 18px 20px; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+.area-form { flex: 1; display: flex; align-items: flex-end; gap: 10px; min-width: 0; }
+.locator-divider { color: #55565A; font-size: .75rem; padding-bottom: 13px; }
+.results-search { padding: 14px 20px; border-bottom: 1px solid var(--border); }
+.results-search label { display: block; font-size: .75rem; font-weight: 600; margin-bottom: 6px; }
+.results-search-input { display: flex; gap: 8px; }
+.results-search-input .input { min-width: 0; }
+#results-list:empty { flex: 0; }
+.discovery-empty { padding: 8px 20px 20px; animation: notice-in 160ms ease-out; }
+.discovery-empty h3 { font-size: .9375rem; font-weight: 650; margin-bottom: 6px; }
+.discovery-empty p { color: #55565A; font-size: .8125rem; line-height: 1.6; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.discovery-locator .btn, .results-search .btn, .empty-actions .btn { min-height: 44px; }
+/* Basecoat's translucent primary hover loses contrast against the white locator. */
+.discovery-locator .btn[data-variant="primary"]:hover { background-color: #065F46; color: #fff; }
 .input, input[type="search"], textarea, select { background-color: #fff; }
 .input { min-height: 44px; width: 100%; }
 .btn { font-weight: 600; }
@@ -97,7 +114,7 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
 .service-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
 .service-tags .badge { background: #F3F4F5; color: #454748; font-size: .6875rem; }
 .contact-links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-.contact-link { color: var(--primary); font-size: .8125rem; font-weight: 650; min-height: 32px; display: inline-flex; align-items: center; }
+.contact-link { color: var(--primary); font-size: .8125rem; font-weight: 650; min-height: 44px; display: inline-flex; align-items: center; }
 .results-footnote { margin: auto 0 0; padding: 14px 20px; border-top: 1px solid var(--border); color: #55565A; font-size: .6875rem; }
 .workshop-popup { min-width: 180px; max-width: 280px; color: #191C1D; font-family: var(--font-sans); }
 .workshop-popup p { overflow-wrap: anywhere; }
@@ -111,6 +128,31 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
 .service-option { display: flex; align-items: center; gap: 10px; font-size: .875rem; min-height: 36px; }
 .full-width { width: 100%; }
 .queue-empty { text-align: center; padding: 24px; color: #55565A; }
+/* Account moderation extends Basecoat primitives without changing brand tokens. */
+.session-label { color: #55565A; font-size: .75rem; white-space: nowrap; }
+.moderation-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 100%; }
+.moderation-actions .btn { min-height: 44px; }
+.dialog > .moderation-dialog { width: min(34rem, calc(100vw - 2rem)); padding: 24px; gap: 16px; overflow-y: auto; }
+.moderation-dialog h2 { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.moderation-dialog header p { color: #55565A; font-size: .875rem; margin-top: 8px; }
+.moderation-dialog form { display: grid; gap: 20px; }
+.moderation-dialog textarea { width: 100%; min-height: 120px; resize: vertical; }
+[data-reject-feedback]:empty { display: none; }
+[data-reject-feedback] { color: #B91C1C; font-size: .875rem; }
+.moderation-state { margin-top: 8px; }
+.badge[data-status="pending"] { background: #FEF3C7; color: #92400E; }
+.badge[data-status="approved"], .badge[data-status="active"] { background: #D1FAE5; color: #065F46; }
+.badge[data-status="rejected"], .badge[data-status="suspended"] { background: #FEE2E2; color: #991B1B; }
+.moderation-reason { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .875rem; }
+.table-region { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; margin: 20px 0; }
+.table-region .table { min-width: 52rem; }
+.table-region td { vertical-align: top; }
+.table-region td:first-child { overflow-wrap: anywhere; max-width: 18rem; }
+.table-region td:last-child { min-width: 12rem; }
+.table-region .btn { min-height: 44px; }
+.owned-submissions { display: grid; gap: 16px; list-style: none; padding: 0; }
+.owned-submissions .card { padding: 24px; overflow-wrap: anywhere; }
+.owned-submissions h2 { font-size: 1.125rem; font-weight: 700; }
 /* Retained admin/layout utility text gains readable AA-neutral contrast. */
 .text-brand-textSecondary { color: #55565A; }
 .leaflet-control a { color: #191C1D; }
@@ -130,6 +172,12 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
   .contribution-note { flex-wrap: wrap; }
 }
 @media (max-width: 540px) {
+  .discovery-locator { flex-wrap: wrap; padding: 14px; gap: 8px; }
+  .area-form { flex-basis: 100%; }
+  .area-form .search-field { grid-column: auto; }
+  .area-form > button { flex-shrink: 0; }
+  .locator-divider { display: none; }
+  .discovery-locator > button, .discovery-locator > .results-jump { flex: 1; }
   .search-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .search-field { grid-column: 1 / -1; }
   .search-toolbar > button[type="submit"] { display: none; }

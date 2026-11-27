@@ -126,17 +126,25 @@ export async function createSession(env: Env, userId: string): Promise<{ token: 
   return { token, expiresAt };
 }
 
-/** Returns the session's user (never an expired one — expired rows are lazily deleted here). */
+/** Returns only active, unexpired users; transport remains the public UserRow. */
 export async function getSessionUser(env: Env, token: string): Promise<UserRow | null> {
-  const session = await env.DB.prepare("SELECT user_id, expires_at FROM sessions WHERE token = ?")
+  const session = await env.DB.prepare(`SELECT s.user_id, s.expires_at,
+      COALESCE(a.status, 'active') AS status
+    FROM sessions s LEFT JOIN user_access a ON a.user_id = s.user_id WHERE s.token = ?`)
     .bind(token)
-    .first<{ user_id: string; expires_at: string }>();
+    .first<{ user_id: string; expires_at: string; status: string }>();
   if (!session) return null;
-  if (new Date(session.expires_at).getTime() < Date.now()) {
+  if (!(new Date(session.expires_at).getTime() > Date.now()) || session.status === 'suspended') {
     await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
     return null;
   }
-  return findUserById(env, session.user_id);
+  // Recheck in the user read too: another request may revoke this session
+  // after the first query. Do not return a stale cached active-session result.
+  return env.DB.prepare(`SELECT u.${USER_PUBLIC_SELECT.split(", ").join(", u.")}
+    FROM users u JOIN sessions s ON s.user_id=u.id
+    LEFT JOIN user_access a ON a.user_id=u.id
+    WHERE s.token=? AND s.expires_at>? AND COALESCE(a.status,'active')='active'`)
+    .bind(token, new Date().toISOString()).first<UserRow>();
 }
 
 export async function deleteSession(env: Env, token: string): Promise<void> {
@@ -379,12 +387,14 @@ export interface UnverifiedWorkshopD1 {
   created_at: string;
 }
 
-/** Admin queue — mirrors fetchUnverifiedSubmissions in supabase.ts (source='user' AND verified=0). */
+/** Legacy queue helper shares the pending-only predicate with private moderation. */
 export async function fetchUnverifiedD1(env: Env): Promise<UnverifiedWorkshopD1[]> {
   const { results } = await env.DB.prepare(
-    `SELECT id, name, lat, lon, address, city, province, district, phone, whatsapp,
-            opening_hours, user_id, created_at
-     FROM tambal_ban WHERE source = 'user' AND verified = 0 ORDER BY created_at ASC`,
+    `SELECT t.id, t.name, t.lat, t.lon, t.address, t.city, t.province, t.district, t.phone, t.whatsapp,
+            t.opening_hours, t.user_id, t.created_at
+     FROM tambal_ban t LEFT JOIN workshop_moderation m ON m.workshop_id=t.id
+     WHERE t.source='user' AND t.verified=0 AND COALESCE(m.status,'pending')='pending'
+     ORDER BY t.created_at ASC`,
   ).all<UnverifiedWorkshopD1>();
   return results;
 }
