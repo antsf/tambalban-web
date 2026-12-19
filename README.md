@@ -25,7 +25,7 @@ this site is just another front door onto the shared `tambal_ban` table.
 - Session-aware pages: the header renders the real login state (anonymous / contributor /
   admin) on every page, and logged-in users don't see the login/register forms again.
 - Security headers (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
-- Details: [`SPEC.md`](./SPEC.md), [`CHANGELOG.md`](./CHANGELOG.md), philosophy: [`../soul.md`](../soul.md).
+- Details: [`SPEC.md`](./SPEC.md), [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Stack
 
@@ -97,3 +97,11 @@ npm run deploy
   route sends the logged-in user's JWT as `Authorization: Bearer` (anon key only as `apikey`).
 - Indonesia bounds (`lat -11..6`, `lng 95..141`) enforced in `worker/src/lib/validation.ts`.
 - Submission & geocode endpoints are rate-limited per IP.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## License
+
+[Apache License 2.0](LICENSE), the same as the [TambalBan](https://github.com/antsf/tambalban) app.
