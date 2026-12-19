@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff
+  checklist, refresh plan, and ADRs for the domain, the data store and admin accounts
+- Pull request template
 - Apache-2.0 license and contribution guide
 
 ## [0.2.0] - 2026-10-14

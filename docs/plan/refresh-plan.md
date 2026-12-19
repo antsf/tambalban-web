@@ -1,0 +1,122 @@
+# Refresh plan v2
+
+Status: **Draft v2** (2026-12). Implements [`../product/spec.md`](../product/spec.md).
+Each milestone ships as one or more small pull requests and a MINOR release
+(SemVer; the worker is at 0.2.0). Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 week of focused work.
+
+## Order and dependencies
+
+```mermaid
+flowchart LR
+  M0[M0 Docs & decisions] --> M1[M1 Own domain]
+  M0 --> M2[M2 Foundations]
+  M2 --> M3[M3 Public UI]
+  M2 --> M5a[M5a Admin accounts]
+  M3 --> M4[M4 Suggest a change]
+  M5a --> M5[M5 Moderation & audit]
+  M4 --> M5
+  M1 --> REL[Android release]
+  APP[Android PR #27 on device] --> REL
+  REL --> M6[M6 Retire Supabase]
+  M5 --> M6
+```
+
+**M1 blocks the next Android release.** The app's API URL must point at the new domain before it ships.
+
+## M0 · Docs and decisions (S)
+
+- [ ] Merge this documentation set; mark ADRs 0001–0003 *Accepted* or change them.
+- [ ] Add prototype screenshots to `docs/design/screens/`.
+- [ ] Answer the open questions in `spec.md` §9 (domain name first).
+- [ ] Open one GitHub issue per milestone below, linking this file.
+
+Done when: docs merged, ADRs decided, issues exist.
+
+## M1 · Own domain (S) · F11
+
+- [ ] Register the domain; add it to Cloudflare; route the Worker (custom domain, not `workers.dev`).
+- [ ] Set `SITE_URL`/canonical, sitemap, cookie and CORS settings to the new origin; 301 from the old one.
+- [ ] Android: set `TAMBALBAN_API_URL` for release builds to the new domain.
+- [ ] Verify from XL, Telkomsel, Indosat and Tri connections (or reports from people on them).
+
+Done when: site and `/api/v2` load on all four carriers; old URL redirects.
+
+## M2 · Foundations (M) · F2, token flow
+
+- [ ] Token pipeline: `build-tokens.mjs` generates `tokens.css` and Tailwind keys from
+      `docs/design/tokens.json`; CI check; replace hand-copied values in `input.css` and
+      `tailwind.config.js` ([design system §7](../design/design-system.md#7-token-flow)).
+- [ ] Remove unused web fonts (Barlow, IBM Plex Mono) once no page needs them; raise 10–11 px text to 12 px;
+      input borders to `border.strong`.
+- [ ] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both
+      `routes.ts` (HTML) and `routes-d1.ts` (API); remove the duplicated admin logic.
+- [ ] Workshops query: bounding box or `near` required, `limit` ≤ 200, `truncated` flag, `distance_m`;
+      remove the silent 1000-row cap.
+- [ ] Migration: `tambal_ban.status`, `closed_at`; backfill from `verified`; keep `verified` in sync.
+- [ ] Update `api.md`.
+
+Done when: CI green, no behaviour change visible to users except no silent truncation, Android
+`/api/v2` contract tests still pass. Release 0.3.0.
+
+## M3 · Public UI (L) · F1, F2, F3, F4
+
+- [ ] Home: location-first layout, nearest list with distance, call and route, filter chips.
+- [ ] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), numbered markers
+      matching the list, user location marker.
+- [ ] Detail page: map, actions, details with missing-data links, completeness meter, timestamps; 410 for
+      closed workshops.
+- [ ] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m.
+- [ ] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
+
+Done when: flows 1–3 in `flows.md` pass the [definition of done](../design/handoff.md#definition-of-done-for-ui-pull-requests);
+performance budget met on Fast 4G. Release 0.4.0.
+
+## M4 · Suggest a change (M) · F5
+
+- [ ] Migration: `change_requests`.
+- [ ] `POST /api/v2/workshops/:id/changes`, `GET /api/v2/me/changes` with validation per kind, rate limits.
+- [ ] Web form (kind picker, prefilled fields, pin drag, duplicate picker, photo).
+- [ ] *Kiriman saya* page showing status and rejection reasons.
+- [ ] Android issue for the same flow in the app.
+
+Done when: flow 4 passes the definition of done; requests appear for admins (read-only until M5).
+Release 0.5.0.
+
+## M5a · Admin accounts (S) · F12
+
+- [ ] `users.role`; promote named admins by migration or CLI script; admin routes check the role.
+- [ ] Keep the shared-password login for one release behind a flag, then remove it.
+
+## M5 · Moderation and audit (L) · F6–F10
+
+- [ ] Migration: `audit_log`; every write path records before/after.
+- [ ] Unified queue with filters and counts; review panel per kind; field-level apply in one D1 batch.
+- [ ] Status actions: publish, reject, close, unpublish, reopen; merge duplicates.
+- [ ] *Riwayat* page with revert. *Kualitas data* page.
+- [ ] Contributor track record in the review panel.
+
+Done when: flow 5 passes the definition of done; every decision is visible in *Riwayat* and revertible.
+Release 0.6.0.
+
+## M6 · Retire Supabase (M)
+
+Starts only after the Android app on the D1 API has been live for at least two weeks without data issues
+(see [`../../specs/d1-migration-plan.md`](../../specs/d1-migration-plan.md) Phase 5).
+
+- [ ] Final incremental sync from Supabase; compare counts.
+- [ ] Remove `lib/supabase.ts`, `lib/supabase-auth.ts`, legacy-login fallback, Supabase vars and secrets.
+- [ ] Users who never logged in since the move get a password reset path.
+- [ ] Pause, then later delete, the Supabase project.
+- [ ] Drop `tambal_ban.verified` once the app reads `status`.
+
+Release 1.0.0 when M1–M6 are done and the API is declared stable.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Domain still blocked or filtered | Choose a neutral `.id`/`.com` name; test on all carriers before announcing |
+| D1 write limits as edits grow | Free tier is 100k writes/day; current volume is tiny. Watch Cloudflare analytics |
+| In-memory rate limiting is per isolate | Move write limits to D1 (as Bekal does) in M4 |
+| Moderation backlog | Kind filters, oldest first, field-level apply; track queue age in *Kualitas data* |
+| Android and web drift | API changes listed in `api.md`; contract tests on `/api/v2` |

@@ -1,5 +1,8 @@
 # SPEC.md — TambalBan Web
 
+> **Superseded (2026-12).** New work follows [`docs/product/spec.md`](docs/product/spec.md) and the
+> rest of [`docs/`](docs/README.md). This file is kept as the record of the 2026-08 rewrite.
+
 Read `../soul.md` first for project philosophy. This document is the technical spec for the
 web app — the target state, plus the contract for anything added to it.
 
@@ -21,7 +24,7 @@ web app — the target state, plus the contract for anything added to it.
 
 ## 1. Problem Statement
 
-The [TambalBan Android app](../tambalban) finds nearby tire repair shops (tambal ban) for
+The [TambalBan Android app](https://github.com/antsf/tambalban) finds nearby tire repair shops (tambal ban) for
 drivers with a flat tire. Its data lives in the `tambal_ban` table and needs a steady stream
 of new, accurate locations. Requiring every contributor to install an Android app is a
 needless barrier: a shop owner registering their own business, or a driver who just spotted a
