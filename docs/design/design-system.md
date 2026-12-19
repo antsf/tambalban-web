@@ -1,0 +1,180 @@
+# TambalBan Web design system
+
+Status: **Draft v2** (2026-12). Replaces `DESIGN.md` v1.0 (Basecoat refresh, 2026-10), whose
+engineering rules are kept below.
+
+Values live in [`tokens.json`](tokens.json). This document says **how** to use them.
+For how a design becomes code, see [`handoff.md`](handoff.md).
+
+## 1. Principles
+
+1. **The map and the data are the product.** No marketing hero, no decoration that competes with
+   workshop information.
+2. **Designed for a stressful moment.** One obvious next action per screen. Large targets. Plain words.
+3. **Honest.** Never show invented distance, opening status, ratings or contact data. Missing data is
+   visible and fixable (*Belum ada data · bantu lengkapi*).
+4. **Light.** System fonts for body text, server-rendered HTML, one small script. Every byte is paid for
+   on mobile data.
+5. **Accessible by default.** WCAG 2.2 AA is the floor, not a review step.
+
+## 2. Tokens
+
+Names below are token paths in `tokens.json`; in CSS they become custom properties with dots replaced by
+dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token flow).
+
+### Color roles
+
+| Role | Token | Use for | Never use for |
+|---|---|---|---|
+| Page | `color.bg.canvas` | Body background | Cards |
+| Surface | `color.bg.surface` | Cards, header, inputs, panels | Page background |
+| Quiet surface | `color.bg.subtle` | Service tags, secondary areas | Text |
+| Text | `color.text.default` / `secondary` / `muted` | Body / on subtle surfaces / hints | `muted` for essential information on its own |
+| Primary | `color.brand.primary` | The one main action, links, markers | Large backgrounds |
+| Selected | `color.brand.tint` + `on-tint` | Current nav item, selected chip | Buttons |
+| Missing data | `color.status.warning-*` | *Belum ada data*, admin warnings | Errors |
+| Error / destructive | `color.status.danger*` | Failed actions, *Tolak*, *Hapus* | Missing data |
+| Location | `color.map.user-location` | The driver's position only | Workshop markers |
+
+- Input, select and checkbox edges use `color.border.strong` (3.2:1). `border.default` (1.4:1) is for
+  decorative dividers only.
+- Never convey state by color alone: pair it with text, an icon or a border change.
+- The logo uses `brand.primary`. The purple Android icon stays in the app; the web does not mix the two.
+
+### Typography
+
+| Token | Size / line height | Where |
+|---|---|---|
+| `typography.display` | 40 / 1.04, Barlow Condensed 700 | Home hero only |
+| `typography.h1` | 34 / 1.12 (30 below 540 px) | One per page |
+| `typography.h2` | 24 / 1.2 | Section titles |
+| `typography.h3` | 17 / 1.3, semibold | Card and row titles |
+| `typography.body` | 16 / 1.5 | Default text |
+| `typography.body-sm` | 15 / 1.5 | Supporting text |
+| `typography.label` | 14, semibold | Form labels, buttons |
+| `typography.caption` | 13 | Addresses, metadata |
+| `typography.micro` | 12 | Tags, attribution. **Minimum size.** |
+
+Current CSS still uses 11 px and 10 px in a few places (`.eyebrow`, `.map-caption`,
+`.results-footnote`); raise them to `micro` during the refresh.
+
+### Space, radius, size
+
+- Spacing is the 4-px scale `space.1`…`space.12`. Use `gap` on flex/grid containers, not margins between
+  siblings.
+- Radius: `sm` badges, `md` nav items, `lg` buttons/inputs/cards, `pill` chips.
+- Hit targets ≥ `size.touch-min` (44 px). Primary mobile call to action: `size.control-lg` (52 px).
+- Content width: `size.content-max` (public), `size.content-max-admin` (admin).
+- Breakpoints: `breakpoint.sm` (540 px) and `breakpoint.md` (960 px). Design mobile first; check 360,
+  768 and 1280 px.
+
+### Elevation and motion
+
+- Surfaces are separated by borders, not shadows. Shadows only for things that float: `shadow.overlay`
+  (toast, popover) and `shadow.drawer`.
+- Motion explains a change of state, never decorates: `duration.fast` selection, `duration.base` toast,
+  `duration.slow` drawer, all `easing.out`. Everything respects `prefers-reduced-motion`.
+
+## 3. Components
+
+Renderers live in `worker/src/views/components.ts`. "New" means designed in the v2 prototype and not built yet.
+
+| Component | Status | Variants / states | Notes |
+|---|---|---|---|
+| Button | Exists | `primary`, `outline`, `ghost`, `destructive`; sizes 44 / 52; disabled, busy | One `primary` per view |
+| Field (label + input + hint) | Exists | default, focus, invalid (message below, `aria-invalid`), read-only | Label always visible; placeholder is an example, never the label |
+| Checkbox | Exists | checked, unchecked, disabled | Whole row is the hit target |
+| Notice | Exists | `error`, `success`; **new** `warning`, `info` | `role="alert"` only for errors |
+| Navigation link / drawer | Exists | current (`aria-current`) | Native `<dialog>` drawer |
+| Page heading | Exists | | |
+| Card | Exists | | Border, no shadow |
+| Filter chip | New | off, on (`aria-pressed`), with count | Toggle buttons, not checkboxes |
+| Badge | New (generalise) | verified, source, pending, closed, service | Text always present |
+| Workshop row | New | with/without phone, with/without address, selected | Number matches its map marker |
+| Missing-data link | New | | Warning colors; goes to F5 with the field preselected |
+| Completeness meter | New | 0–6 | Number in text, bar is decorative |
+| Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; marker number = list number |
+| Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
+| Queue item (admin) | New | kind, age, warning, selected | |
+| Review panel (admin) | New | per kind | Warnings first, then map, then diff |
+| Diff table (admin) | New | unchanged, changed (tint), missing (`—`) | Checkbox per row with an `aria-label` naming the field |
+| Toast | Exists | success, error | Polite live region |
+| Empty state | New | | Says what is missing and offers the next action |
+
+## 4. Content guidelines
+
+- Bahasa Indonesia, plain and short. Address the visitor as **kamu**, informal but polite. Admin screens use
+  neutral wording.
+- Buttons are verbs: *Pakai lokasi saya*, *Kirim usulan*, *Terapkan yang dicentang*.
+- Say what happened and what to do next: *"Lokasi tidak bisa dipakai. Cari nama kota atau jalan."*
+- Missing data: *Belum ada data* / *Alamat belum ada* / *Nomor belum ada*, never "N/A" or an empty space.
+- Distance is labelled as straight-line where it matters: *"Jarak garis lurus dari lokasimu."*
+- Numbers: Indonesian format (`1,2 km`, `07.00–21.00`). Phone numbers as stored, grouped for reading.
+- Data attribution on every page that shows OSM-derived rows: *Data: kontributor TambalBan & © OpenStreetMap (ODbL).*
+- No emoji in the UI. Icons are inline stroke SVG with `aria-hidden="true"` next to a text label.
+
+## 5. Accessibility checklist
+
+Required on every screen:
+
+- Skip link, one `<main>`, one `<h1>`, landmarks in order.
+- Every control is a real `<button>`, `<a href>` or form element; icon-only buttons have `aria-label`.
+- Visible 3 px focus outline (`color.focus`, offset 3 px). Logical tab order. No keyboard traps.
+- Text contrast ≥ 4.5:1 (≥ 3:1 at 24 px+), control boundaries ≥ 3:1. Contrast values are noted in `tokens.json`.
+- Status changes announced through a live region; errors move focus to the message or the field.
+- Works at 200 % zoom and 320 px width without horizontal scrolling (except the map and admin tables).
+- Location, camera and notifications are requested only after a user action.
+
+## 6. Engineering rules (from v1, still binding)
+
+**Stack.** Hono-rendered HTML strings, HTMX 2, Leaflet 1.9.4, Basecoat CSS 1.0.2, Tailwind 3.4. No React,
+no Tailwind 4 migration.
+
+**Components.** Small typed string renderers in `components.ts`. User values always pass through
+`views/escape.ts`. Use real Basecoat classes (`btn`, `card`, `input`, `checkbox`, `alert`, `badge`,
+`drawer`) and its `data-variant` API.
+
+**Assets.** `worker/scripts/build-ui.mjs` copies the exact `basecoat-css@1.0.2` build, core JS, drawer JS and
+licence into `public/vendor/basecoat/1.0.2` with a hash manifest. Do not recompile or imitate Basecoat; do
+not load `all.js`.
+
+**CSS layers.** Declared before Basecoat: `theme, base, legacy, components, utilities`. Tailwind 3 output
+lives in `legacy`. The app stylesheet loads after Basecoat so its unlayered token overrides win. CSS order has
+a regression test; the computed cascade still needs a real-browser check.
+
+**Interaction lifecycle.**
+- One deferred `public/ui.js` with delegated listeners. It owns Leaflet instances in a DOM-keyed map and
+  initialises a container once.
+- HTMX links swap `#page-shell`. Destroy maps only when their container is replaced; abort pending requests,
+  ignore stale responses, disconnect observers and remove Leaflet instances first.
+- Before history serialisation, store map center/zoom/selection as data and remove Leaflet DOM; restored
+  Basecoat nodes get `initAll({ force: true })`.
+- Authenticated, admin and auth-form pages set `hx-history="false"` on `main`. Never serialise secrets or
+  password values.
+- Searches check HTTP status, abort old requests when intent changes and show explicit loading, empty,
+  network, tile and location-denied states.
+- Website links are restricted to `http(s)`.
+
+**Testing.** Vitest covers markup, escaping, route contracts, moderation, CSS order and map lifecycle. These
+do **not** prove focus behaviour, computed contrast, tiles or mobile scrolling: UI changes also need the
+browser checks in [`handoff.md`](handoff.md#definition-of-done-for-ui-pull-requests).
+
+## 7. Token flow
+
+Today values are copied by hand into two places: `:root` in `worker/src/styles/input.css` (Basecoat
+variables) and `colors.brand` in `worker/tailwind.config.js`. They have already drifted (for example
+`textSecondary #757575` vs `--muted-foreground #55565A`).
+
+Target (plan milestone M2):
+
+```
+docs/design/tokens.json          ← edit values here only
+        │  node worker/scripts/build-tokens.mjs   (runs in `npm run build`)
+        ├─► worker/src/styles/tokens.css   --color-brand-primary: #047857; …
+        │       └─ input.css maps Basecoat names: --primary: var(--color-brand-primary); …
+        └─► worker/tailwind.tokens.cjs     imported by tailwind.config.js
+CI: build-tokens --check fails if generated files differ from tokens.json
+```
+
+Rules: no raw hex, px font sizes or durations in new CSS or templates; use the generated custom
+properties or Tailwind keys. A value that does not exist yet is added to `tokens.json` in the same PR.

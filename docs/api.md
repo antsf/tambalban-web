@@ -2,7 +2,7 @@
 
 > **Stability:** Routes may change between releases until v1.0 is tagged. There is no API
 > versioning. All routes are under `/api/`.
-> This API's data model is shared with the [`../tambalban`](../../tambalban) Android app's
+> This API's data model is shared with the [`../tambalban`](https://github.com/antsf/tambalban) Android app's
 > `tambal_ban` table, but as of 2026-08-28 they're backed by **separate stores that have
 > diverged**: this API runs on Cloudflare D1+R2, Android still reads/writes Supabase directly.
 > See `../CLAUDE.md`'s divergence callout and `../specs/d1-migration-plan.md` before assuming

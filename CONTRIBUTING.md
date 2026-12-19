@@ -11,6 +11,12 @@ Contributions are welcome, in Indonesian or English. Kontribusi boleh dalam baha
   to those routes or to the `tambal_ban` data must stay compatible with the app; see
   [`docs/api.md`](docs/api.md).
 
+## Read first
+
+[`docs/README.md`](docs/README.md): the product spec, user flows, design system and tokens, the
+design handoff checklist and the plan. UI changes follow the
+[definition of done](docs/design/handoff.md#definition-of-done-for-ui-pull-requests).
+
 ## Making a change
 
 1. Fork the repo and branch from `main`.

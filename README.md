@@ -25,7 +25,7 @@ this site is just another front door onto the shared `tambal_ban` table.
 - Session-aware pages: the header renders the real login state (anonymous / contributor /
   admin) on every page, and logged-in users don't see the login/register forms again.
 - Security headers (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
-- Details: [`SPEC.md`](./SPEC.md), [`CHANGELOG.md`](./CHANGELOG.md).
+- Details: [`docs/`](docs/README.md) (spec, flows, design system, plan), [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Stack
 
