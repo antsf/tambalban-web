@@ -2,6 +2,13 @@
     "main":  "src/index.ts",
     "name":  "tambalban-web",
     "compatibility_date":  "2024-12-01",
+    "workers_dev":  true,
+    "routes":  [
+                   {
+                       "pattern":  "tambalban.antasofa.my.id",
+                       "custom_domain":  true
+                   }
+               ],
     "assets":  {
                    "not_found_handling":  "none",
                    "directory":  "./public"

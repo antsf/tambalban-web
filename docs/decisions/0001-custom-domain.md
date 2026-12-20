@@ -1,6 +1,6 @@
 # 0001 · Serve web and API from our own domain
 
-- Status: Proposed
+- Status: Accepted (2026-12-20)
 - Date: 2026-12-20
 
 ## Context
@@ -16,15 +16,21 @@ resolve and whois returned "Domain not found", so it appears to be unregistered.
 
 ## Decision
 
-Register a domain (first choice `tambalban.org`), attach it to the Worker as a Cloudflare custom domain,
-make it the canonical origin for pages, cookies, sitemap and `/api/v2`, and 301-redirect the
-`workers.dev` host. Release Android builds use the new origin.
+Serve from `tambalban.antasofa.my.id`, a subdomain of the maintainer's own `.my.id` domain, attached to
+the Worker as a Cloudflare custom domain. It is the canonical origin for pages, sitemap and `/api/v2`.
+Page GETs on the `workers.dev` host 301-redirect to it; `/api` and `/images` there keep answering so
+released apps and stored URLs still work. Release Android builds use the new origin. A dedicated domain
+(such as `tambalban.my.id`) can replace it later by changing `SITE_URL`, the route and the app config.
+
+The maintainer already owned the domain, so this costs nothing extra; a dedicated `.org` was about
+Rp 170.000 a year.
 
 ## Consequences
 
 - Reachable on carriers that block `workers.dev`; a stable URL for the app and for links people share.
-- A yearly domain cost and one more thing to renew. Losing the domain would break installed apps, so
-  auto-renew must be on.
+- No new cost, but the domain renews yearly (next 2027-12-03, registrar Jagoan Hosting). Losing it would
+  break installed apps, so auto-renew must be on.
+- The address carries the maintainer's name and is long to type.
 - Images keep being served through the Worker (`/images/...`), now under the new domain.
 
 ## Alternatives considered
@@ -32,4 +38,7 @@ make it the canonical origin for pages, cookies, sitemap and `/api/v2`, and 301-
 - **Stay on `workers.dev`.** Blocked for at least one major carrier.
 - **Cloudflare Pages `pages.dev` front.** Reachable today, but a shared suffix can be blocked the same way
   and adds a second deployment.
-- **A subdomain of another project's domain.** Ties this project's availability to an unrelated one.
+- **Register `tambalban.org` or `tambalban.top`.** About Rp 170.000 or Rp 65.000 a year; `.top` is often
+  filtered as spam.
+- **A subdomain of another project's domain.** Ties this project's availability to an unrelated one; the
+  maintainer's personal domain carries no other service.
