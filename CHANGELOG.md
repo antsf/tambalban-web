@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The site and API move to `tambalban.dpdns.org` (ADR 0001): pages on `workers.dev` redirect there,
+  `/api` and `/images` keep working on both hosts, and migration 0003 rewrites stored image URLs
+
 ### Added
 - `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff
   checklist, refresh plan, and ADRs for the domain, the data store and admin accounts

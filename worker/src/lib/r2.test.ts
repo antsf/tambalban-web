@@ -12,7 +12,7 @@ describe("uploadWorkshopImage / uploadAvatarImage", () => {
     const env = { WORKSHOPS_BUCKET: bucket } as unknown as Env;
     const file = new Uint8Array([1, 2, 3]).buffer;
     const url = await uploadWorkshopImage(env, file, "image/webp", "webp");
-    expect(url).toMatch(/^https:\/\/tambalban-web\.antsf\.workers\.dev\/images\/workshops\/[0-9a-f-]+\.webp$/);
+    expect(url).toMatch(/^https:\/\/tambalban\.dpdns\.org\/images\/workshops\/[0-9a-f-]+\.webp$/);
     const [key, body, opts] = vi.mocked(bucket.put).mock.calls[0];
     expect(key).toMatch(/^[0-9a-f-]+\.webp$/);
     expect(body).toBe(file);
@@ -24,7 +24,7 @@ describe("uploadWorkshopImage / uploadAvatarImage", () => {
     const avatarsBucket = fakeBucket();
     const env = { WORKSHOPS_BUCKET: workshopsBucket, AVATARS_BUCKET: avatarsBucket } as unknown as Env;
     const url = await uploadAvatarImage(env, new Uint8Array([1]).buffer, "image/webp", "webp");
-    expect(url).toMatch(/^https:\/\/tambalban-web\.antsf\.workers\.dev\/images\/avatars\/[0-9a-f-]+\.webp$/);
+    expect(url).toMatch(/^https:\/\/tambalban\.dpdns\.org\/images\/avatars\/[0-9a-f-]+\.webp$/);
     expect(avatarsBucket.put).toHaveBeenCalled();
     expect(workshopsBucket.put).not.toHaveBeenCalled();
   });
