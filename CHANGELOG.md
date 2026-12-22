@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- The site and API move to `tambalban.antasofa.my.id` (ADR 0001): pages on `workers.dev` redirect there,
+- The site and API move to `tambalban.dpdns.org` (ADR 0001): pages on `workers.dev` redirect there,
   `/api` and `/images` keep working on both hosts, and migration 0003 rewrites stored image URLs
 
 ### Added

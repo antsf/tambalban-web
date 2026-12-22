@@ -5,7 +5,7 @@
     "workers_dev":  true,
     "routes":  [
                    {
-                       "pattern":  "tambalban.antasofa.my.id",
+                       "pattern":  "tambalban.dpdns.org",
                        "custom_domain":  true
                    }
                ],
