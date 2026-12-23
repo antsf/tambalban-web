@@ -6,7 +6,8 @@ import * as d1 from "./lib/d1";
 import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
 import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
-import { isAdmin, setSessionCookie, clearSessionCookie, validateAdminPassword } from "./lib/admin-auth";
+import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
+import * as moderation from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
 import { securityHeaders } from "./lib/security";
 import {
@@ -35,8 +36,6 @@ import {
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const app = new Hono<{ Bindings: Env }>();
 
@@ -86,7 +85,7 @@ async function getD1SessionUser(c: Context<{ Bindings: Env }>): Promise<d1.UserR
 async function getSession(c: Context<{ Bindings: Env }>): Promise<SessionState> {
   const [user, admin] = await Promise.all([
     getD1SessionUser(c),
-    isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET),
+    requireAdmin(c),
   ]);
   return { email: user?.email ?? null, admin };
 }
@@ -99,8 +98,8 @@ app.get("/", async (c) => {
 
 app.get("/workshops/:id", async (c) => {
   const s = await getSession(c);
-  const id = c.req.param("id");
-  if (!UUID_RE.test(id)) return c.html(workshopDetailPage(null, s));
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.html(workshopDetailPage(null, s));
   try {
     const w = await d1.fetchWorkshopByIdD1(c.env, id);
     return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s));
@@ -134,7 +133,7 @@ app.get("/admin/login", async (c) => {
 });
 
 app.get("/admin", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   try {
     const rows = await d1.fetchUnverifiedD1(c.env);
     return c.html(adminQueuePage(rows));
@@ -144,7 +143,7 @@ app.get("/admin", async (c) => {
 });
 
 app.get("/admin/data", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   const parsed = adminDataQuerySchema.safeParse(c.req.query());
   const q: z.infer<typeof adminDataQuerySchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
   try {
@@ -162,7 +161,7 @@ app.get("/admin/data", async (c) => {
 });
 
 app.get("/admin/users", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   const parsed = adminUsersQuerySchema.safeParse(c.req.query());
   const q = parsed.success ? parsed.data : {};
   try {
@@ -174,7 +173,7 @@ app.get("/admin/users", async (c) => {
 });
 
 app.get("/admin/reviews", async (c) => {
-  if (!(await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET))) return c.redirect("/admin/login");
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   const parsed = adminReviewsQuerySchema.safeParse(c.req.query());
   const q = parsed.success ? parsed.data : { limit: 200 };
   try {
@@ -523,13 +522,10 @@ app.get("/api/admin/logout", async (c) => {
   return c.redirect("/admin/login");
 });
 
-const adminGate = async (c: Context<{ Bindings: Env }>): Promise<boolean> =>
-  isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET);
-
 /**
  * GET /api/admin/submissions
  *
- * Admin-only (isAdmin() is the real security boundary — the /admin page's redirect is
+ * Admin-only (requireAdmin() is the real security boundary — the /admin page's redirect is
  * UX only). Lists unverified user submissions (source='user', verified=false) for the
  * review queue, oldest first. Uses the service-role key — the only role that can read
  * unverified rows.
@@ -540,9 +536,9 @@ const adminGate = async (c: Context<{ Bindings: Env }>): Promise<boolean> =>
  * @sideeffect None
  */
 app.get("/api/admin/submissions", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
   try {
-    return c.json(await d1.fetchUnverifiedD1(c.env));
+    return c.json(await moderation.listUnverified(c.env));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -562,18 +558,12 @@ app.get("/api/admin/submissions", async (c) => {
  * @sideeffect None
  */
 app.get("/api/admin/workshops", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
   const parsed = adminDataQuerySchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
   try {
-    const rows = await d1.fetchAllWorkshopsD1(c.env, {
-      search: parsed.data.search,
-      verified: parsed.data.verified === "true" ? true : parsed.data.verified === "false" ? false : undefined,
-      source: parsed.data.source,
-      limit: parsed.data.limit,
-      offset: parsed.data.offset,
-    });
-    return c.html(adminDataList(rows.map(d1.toWorkshop)));
+    const rows = await moderation.listAllWorkshops(c.env, parsed.data);
+    return c.html(adminDataList(rows));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -595,11 +585,11 @@ app.get("/api/admin/workshops", async (c) => {
  * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on one row
  */
 app.post("/api/admin/submissions/:id/publish", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
-  const id = c.req.param("id");
-  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await d1.publishWorkshopD1(c.env, id);
+    await moderation.publishWorkshop(c.env, id);
     // Button uses hx-swap="none" — both the row's removal and the toast ride
     // out-of-band, so a failed request below never touches the row at all.
     return c.html(
@@ -626,11 +616,11 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
  * @sideeffect DELETEs one row from tambal_ban
  */
 app.post("/api/admin/submissions/:id/remove", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
-  const id = c.req.param("id");
-  if (!UUID_RE.test(id)) return c.json({ error: "Invalid ID" }, 400);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await d1.removeWorkshopD1(c.env, id);
+    await moderation.removeWorkshop(c.env, id);
     return c.html(`<div id="wksp-${id}" hx-swap-oob="delete"></div>`);
   } catch {
     return c.html(`<div id="toast" hx-swap-oob="innerHTML">${errorToast("Gagal menghapus.")}</div>`, 502);
@@ -653,13 +643,13 @@ app.post("/api/admin/submissions/:id/remove", async (c) => {
  * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on the given rows
  */
 app.post("/api/admin/bulk/publish", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
-  const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
+  const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await d1.bulkPublishD1(c.env, ids);
+    await moderation.bulkPublish(c.env, ids);
     return c.html(successToast(`${ids.length} kiriman diterbitkan.`));
   } catch {
     return c.html(errorToast("Gagal menerbitkan."), 502);
@@ -679,13 +669,13 @@ app.post("/api/admin/bulk/publish", async (c) => {
  * @sideeffect DELETEs the given rows from tambal_ban
  */
 app.post("/api/admin/bulk/remove", async (c) => {
-  if (!(await adminGate(c))) return c.json({ error: "Unauthorized" }, 401);
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
-  const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
+  const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await d1.bulkRemoveD1(c.env, ids);
+    await moderation.bulkRemove(c.env, ids);
     return c.html(successToast(`${ids.length} kiriman dihapus.`));
   } catch {
     return c.html(errorToast("Gagal menghapus."), 502);

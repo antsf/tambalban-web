@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import type { Env } from "./env";
 
 const COOKIE_NAME = "tb_admin_session";
@@ -87,6 +88,11 @@ export async function isAdmin(cookieHeader: string | null | undefined, secret: s
 export function clearSessionCookie(): string {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
+
+/** Shared admin gate for both routes.ts (HTML) and routes-d1.ts (JSON) — browser-only
+ * HMAC-cookie check, not the bearer-token auth user routes use. */
+export const requireAdmin = (c: Context<{ Bindings: Env }>): Promise<boolean> =>
+  isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET);
 
 export async function validateAdminPassword(provided: string, expected: string): Promise<boolean> {
   const key = await crypto.subtle.importKey(
