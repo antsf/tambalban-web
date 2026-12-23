@@ -366,7 +366,7 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
           <label for="addr" class="mb-1 block text-sm font-medium text-brand-onSurface">2. Cari alamat</label>
           <div class="flex gap-2">
             <input id="addr" type="text" placeholder="Alamat / nama jalan / kota…"
-              class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+              class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             <button type="button" data-action="geocode" class="btn shrink-0">Cari</button>
           </div>
           <p id="geocode-msg" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary"></p>
@@ -376,12 +376,12 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
             <div>
               <label for="lat" class="mb-1 block text-sm font-medium text-brand-onSurface">Latitude</label>
               <input id="lat" name="lat" type="number" step="any" min="-11" max="6" required
-                class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             </div>
             <div>
               <label for="lon" class="mb-1 block text-sm font-medium text-brand-onSurface">Longitude</label>
               <input id="lon" name="lon" type="number" step="any" min="95" max="141" required
-                class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             </div>
           </div>
           <input type="hidden" id="image_url" name="image_url" />
@@ -623,7 +623,7 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery): strin
       <form hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" class="flex flex-wrap items-center gap-2">
         <input type="hidden" name="limit" value="${limit}" />
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari nama / alamat / kota…" aria-label="Cari nama, alamat, atau kota"
-          class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
         ${sel("verified", query.verified, [["", "Semua status"], ["false", "Belum terverifikasi"], ["true", "Terverifikasi"]], "Filter status")}
         ${sel("source", query.source, [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OSM"]], "Filter sumber")}
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Terapkan</button>
@@ -665,7 +665,7 @@ export function adminUsersPage(users: AdminUser[], total: number, query: { searc
       </div>
       <form method="get" action="/admin/users" class="flex flex-wrap items-center gap-2">
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari email / telepon…" aria-label="Cari email atau telepon pengguna"
-          class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Cari</button>
       </form>
       <div class="overflow-x-auto rounded-xl border border-brand-divider bg-white">
@@ -728,7 +728,7 @@ export function adminReviewsPage(
       </div>
       <form method="get" action="/admin/reviews" class="flex flex-wrap items-center gap-2">
         <select name="rating" aria-label="Filter rating" onchange="this.form.submit()"
-          class="rounded-lg border border-brand-divider px-2 py-1.5 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer">
+          class="rounded-lg border border-brand-borderStrong px-2 py-1.5 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer">
           <option value="">Semua rating</option>
           ${ratingOptions}
         </select>

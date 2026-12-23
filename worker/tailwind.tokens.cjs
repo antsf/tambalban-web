@@ -17,6 +17,7 @@ module.exports = {
       "onSurfaceVariant": "#454748",
       "textSecondary": "#757575",
       "divider": "#E0E0E0",
+      "borderStrong": "#8A9096",
       "success": "#4CAF50",
       "tertiaryContainer": "#D1E8D1",
       "onTertiaryContainer": "#1A3E1A",

@@ -22,6 +22,17 @@ describe("shared Basecoat rendering", () => {
     expect(tokensJson).toMatch(/"primary":\s*\{\s*"\$value":\s*"#047857"/i);
     expect(logo).toContain('fill="#8A2BE2"');
   });
+  it("keeps text at 12px or larger and form controls on the 3:1 border token", () => {
+    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+    const css = readFileSync(new URL('../styles/input.css', import.meta.url), 'utf8');
+    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+    const pages = readFileSync(new URL('./pages.ts', import.meta.url), 'utf8');
+    const remSizes = [...css.matchAll(/font-size:\s*([0-9]*\.?[0-9]+)rem/g)].map((m) => Number(m[1]));
+    expect(remSizes.length).toBeGreaterThan(0);
+    expect(Math.min(...remSizes)).toBeGreaterThanOrEqual(0.75);
+    expect(css).toMatch(/--input:\s*var\(--color-border-strong\);/);
+    expect(pages).not.toMatch(/border-brand-divider[^"]*focus:border-brand-primary/);
+  });
   it("self-hosts pinned official assets and loads only core + the used drawer module", () => {
     const html = layout({ title: "Peta", active: "home" }, "<p>Content</p>");
     expect(html).toContain('/vendor/basecoat/1.0.2/basecoat.cdn.min.css');
