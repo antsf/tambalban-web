@@ -135,6 +135,7 @@ const brand = {
   onSurfaceVariant: leafAt('color.text.secondary'),
   textSecondary: leafAt('color.android-legacy.text-secondary'),
   divider: leafAt('color.android-legacy.divider'),
+  borderStrong: leafAt('color.border.strong'),
   success: leafAt('color.android-legacy.success'),
   tertiaryContainer: leafAt('color.status.success-bg'),
   onTertiaryContainer: leafAt('color.status.success-fg'),

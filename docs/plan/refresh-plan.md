@@ -34,8 +34,8 @@ Done when: docs merged, ADRs decided, issues exist.
 
 ## M1 · Own domain (S) · F11
 
-- [ ] Register the domain; add it to Cloudflare; route the Worker (custom domain, not `workers.dev`).
-- [ ] Set `SITE_URL`/canonical, sitemap, cookie and CORS settings to the new origin; 301 from the old one.
+- [x] Register the domain; add it to Cloudflare; route the Worker (custom domain, not `workers.dev`).
+- [x] Set `SITE_URL`/canonical, sitemap, cookie and CORS settings to the new origin; 301 from the old one.
 - [ ] Android: set `TAMBALBAN_API_URL` for release builds to the new domain.
 - [ ] Verify from XL, Telkomsel, Indosat and Tri connections (or reports from people on them).
 
@@ -57,11 +57,16 @@ Done when: site and `/api/v2` load on all four carriers; old URL redirects.
       Template classes (`font-disp`, `font-barlow`, `font-plexmono`) kept as-is — only their
       `tokens.json` values changed, so no template edits were needed. CSP `style-src`/`font-src` no
       longer allow `fonts.googleapis.com`/`fonts.gstatic.com`.
-- [ ] Raise 10–11 px text to 12 px; input borders to `border.strong`.
+- [x] Raise 10–11 px text to 12 px; input borders to `border.strong`. Done 2026-12-23.
 - [ ] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both
       `routes.ts` (HTML) and `routes-d1.ts` (API); remove the duplicated admin logic.
+      Partly done 2026-12-23: `lib/moderation.ts` and `requireAdmin` cover the admin logic;
+      `lib/workshops.ts` and `lib/auth.ts` are still open.
 - [ ] Workshops query: bounding box or `near` required, `limit` ≤ 200, `truncated` flag, `distance_m`;
       remove the silent 1000-row cap.
+      **Conflict:** the Android app calls `GET /api/v2/workshops` with no parameters
+      (`WorkshopRepository.kt`), so requiring `bbox`/`near` or capping at 200 would break it.
+      Change the app first, or keep the unparameterised call working.
 - [ ] Migration: `tambal_ban.status`, `closed_at`; backfill from `verified`; keep `verified` in sync.
 - [ ] Update `api.md`.
 

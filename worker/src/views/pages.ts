@@ -260,7 +260,7 @@ export function workshopDetailPage(
       <div class="flex flex-wrap gap-3">
         ${w.whatsapp ? `<a class="flex-1 rounded-lg bg-brand-primary px-4 py-2 text-center text-sm font-medium text-white hover:bg-brand-primaryHover" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
         ${w.phone ? `<a class="flex-1 rounded-lg border border-brand-divider px-4 py-2 text-center text-sm font-medium text-brand-onSurface hover:bg-brand-surface" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
-        ${w.lat !== undefined && w.lon !== undefined ? `<a class="flex-1 rounded-lg border border-brand-divider px-4 py-2 text-center text-sm font-medium text-brand-onSurface hover:bg-brand-surface" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${w.lat}&mlon=${w.lon}#map=16/${w.lat}/${w.lon}">Buka lokasi</a>` : ""}
+        ${w.lat !== undefined && w.lon !== undefined ? `<a class="flex-1 rounded-lg border border-brand-divider px-4 py-2 text-center text-sm font-medium text-brand-onSurface hover:bg-brand-surface" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
       </div>
     </div>`;
 
@@ -366,7 +366,7 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
           <label for="addr" class="mb-1 block text-sm font-medium text-brand-onSurface">2. Cari alamat</label>
           <div class="flex gap-2">
             <input id="addr" type="text" placeholder="Alamat / nama jalan / kota…"
-              class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+              class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             <button type="button" data-action="geocode" class="btn shrink-0">Cari</button>
           </div>
           <p id="geocode-msg" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary"></p>
@@ -376,12 +376,12 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
             <div>
               <label for="lat" class="mb-1 block text-sm font-medium text-brand-onSurface">Latitude</label>
               <input id="lat" name="lat" type="number" step="any" min="-11" max="6" required
-                class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             </div>
             <div>
               <label for="lon" class="mb-1 block text-sm font-medium text-brand-onSurface">Longitude</label>
               <input id="lon" name="lon" type="number" step="any" min="95" max="141" required
-                class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
             </div>
           </div>
           <input type="hidden" id="image_url" name="image_url" />
@@ -433,7 +433,7 @@ export function adminLoginPage(error?: string): string {
 
 function submissionCard(row: UnverifiedSubmission): string {
   const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${row.lat}&mlon=${row.lon}#map=17/${row.lat}/${row.lon}">Lihat di peta</a>`
+    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
     : "";
   const meta = [
     row.city ? esc(row.city) : "",
@@ -542,7 +542,7 @@ function adminDataRow(row: Workshop): string {
     ? `<p class="mt-1 text-xs text-brand-textSecondary">${services.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join(" ")}</p>`
     : "";
   const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${row.lat}&mlon=${row.lon}#map=17/${row.lat}/${row.lon}">Lihat di peta</a>`
+    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
     : "";
   const meta = [
     row.city ? esc(row.city) : "",
@@ -623,7 +623,7 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery): strin
       <form hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" class="flex flex-wrap items-center gap-2">
         <input type="hidden" name="limit" value="${limit}" />
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari nama / alamat / kota…" aria-label="Cari nama, alamat, atau kota"
-          class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
         ${sel("verified", query.verified, [["", "Semua status"], ["false", "Belum terverifikasi"], ["true", "Terverifikasi"]], "Filter status")}
         ${sel("source", query.source, [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OSM"]], "Filter sumber")}
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Terapkan</button>
@@ -665,7 +665,7 @@ export function adminUsersPage(users: AdminUser[], total: number, query: { searc
       </div>
       <form method="get" action="/admin/users" class="flex flex-wrap items-center gap-2">
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari email / telepon…" aria-label="Cari email atau telepon pengguna"
-          class="w-full rounded-lg border border-brand-divider px-3 py-2 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Cari</button>
       </form>
       <div class="overflow-x-auto rounded-xl border border-brand-divider bg-white">
@@ -728,7 +728,7 @@ export function adminReviewsPage(
       </div>
       <form method="get" action="/admin/reviews" class="flex flex-wrap items-center gap-2">
         <select name="rating" aria-label="Filter rating" onchange="this.form.submit()"
-          class="rounded-lg border border-brand-divider px-2 py-1.5 text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer">
+          class="rounded-lg border border-brand-borderStrong px-2 py-1.5 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer">
           <option value="">Semua rating</option>
           ${ratingOptions}
         </select>

@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   is about. Headings and body text now use the system sans stack; data fields (phone/WhatsApp/dates/
   IDs) use a system monospace stack. CSP no longer allows `fonts.googleapis.com`/`fonts.gstatic.com`.
   Visible change: headings are the system font instead of Barlow Condensed (refresh-plan M2).
+- Smallest text is now 12px (was 10–11px); input and select borders use `border.strong`
+  (3.2:1) instead of the 1.4:1 divider grey.
+- "Buka lokasi" / "Lihat di peta" now open Google Maps instead of openstreetmap.org. The embedded
+  map still uses OpenStreetMap tiles.
+- Address, coordinate and admin filter fields are 16px on phones, so iOS Safari no longer zooms on focus.
 
 ### Added
 - `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff
