@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - The site and API move to `tambalban.dpdns.org` (ADR 0001): pages on `workers.dev` redirect there,
   `/api` and `/images` keep working on both hosts, and migration 0003 rewrites stored image URLs
+- Design token pipeline (refresh-plan M2): `docs/design/tokens.json` is now the single source of
+  truth, generated into `worker/src/styles/tokens.css` and `worker/tailwind.tokens.cjs` by
+  `node scripts/build-tokens.mjs` (`npm run build`), checked for drift by `npm run check`. No visual
+  change — `input.css` and `tailwind.config.js` now reference the generated values instead of
+  hand-copied hex. Two known-drift Android-legacy colors were centralized at their current values,
+  not converged (see design-system.md #7).
 
 ### Added
 - `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff

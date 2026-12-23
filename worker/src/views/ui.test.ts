@@ -12,9 +12,14 @@ describe("shared Basecoat rendering", () => {
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
     const css = readFileSync(new URL('../styles/input.css', import.meta.url), 'utf8');
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+    const tokensJson = readFileSync(new URL('../../../docs/design/tokens.json', import.meta.url), 'utf8');
+    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
     const logo = readFileSync(new URL('../../public/icon.svg', import.meta.url), 'utf8');
-    expect(css).toMatch(/--primary:\s*#047857;/i);
-    expect(css).toMatch(/--ring:\s*#047857;/i);
+    // input.css maps Basecoat names to generated tokens (docs/design/design-system.md #7);
+    // the actual hex lives in tokens.json, checked below.
+    expect(css).toMatch(/--primary:\s*var\(--color-brand-primary\);/i);
+    expect(css).toMatch(/--ring:\s*var\(--color-brand-primary\);/i);
+    expect(tokensJson).toMatch(/"primary":\s*\{\s*"\$value":\s*"#047857"/i);
     expect(logo).toContain('fill="#8A2BE2"');
   });
   it("self-hosts pinned official assets and loads only core + the used drawer module", () => {

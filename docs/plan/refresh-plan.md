@@ -43,9 +43,12 @@ Done when: site and `/api/v2` load on all four carriers; old URL redirects.
 
 ## M2 · Foundations (M) · F2, token flow
 
-- [ ] Token pipeline: `build-tokens.mjs` generates `tokens.css` and Tailwind keys from
+- [x] Token pipeline: `build-tokens.mjs` generates `tokens.css` and Tailwind keys from
       `docs/design/tokens.json`; CI check; replace hand-copied values in `input.css` and
-      `tailwind.config.js` ([design system §7](../design/design-system.md#7-token-flow)).
+      `tailwind.config.js` ([design system §7](../design/design-system.md#7-token-flow-implemented-2026-12-23)).
+      Done 2026-12-23. Two known-drift Android-legacy values (`text-secondary`, `divider`) were
+      centralized at their *current* values, not converged — that's a visible color change needing
+      a separate explicit decision.
 - [ ] Remove unused web fonts (Barlow, IBM Plex Mono) once no page needs them; raise 10–11 px text to 12 px;
       input borders to `border.strong`.
 - [ ] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both

@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
-    "build": "npm run build:css && npm run build:ui",
+    "build": "npm run build:tokens && npm run build:css && npm run build:ui",
+    "build:tokens": "node scripts/build-tokens.mjs",
     "build:ui": "node scripts/build-ui.mjs",
     "build:css": "tailwindcss -i ./src/styles/input.css -o ./public/tailwind.css --minify",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node scripts/build-tokens.mjs --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reporter=text --coverage.thresholds.lines=55",
     "test:ci": "node --test ../scripts/ci.test.mjs ../scripts/release-notes.test.mjs",
