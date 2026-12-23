@@ -104,9 +104,6 @@ export function layout(opts: LayoutOptions, body: string): string {
   <style>@layer theme, base, legacy, components, utilities;</style>
   <link rel="stylesheet" href="/vendor/basecoat/1.0.2/basecoat.cdn.min.css" />
   <link rel="stylesheet" href="/tailwind.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" />
   ${maps ? `<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />` : ""}
   ${cdn("https://unpkg.com/htmx.org@2.0.4")}
   ${cdn("https://unpkg.com/htmx.org@2.0.4/dist/ext/json-enc.js")}

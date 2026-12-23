@@ -45,7 +45,7 @@ dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token f
 
 | Token | Size / line height | Where |
 |---|---|---|
-| `typography.display` | 40 / 1.04, Barlow Condensed 700 | Home hero only |
+| `typography.display` | 40 / 1.04, system sans 700 | Home hero only |
 | `typography.h1` | 34 / 1.12 (30 below 540 px) | One per page |
 | `typography.h2` | 24 / 1.2 | Section titles |
 | `typography.h3` | 17 / 1.3, semibold | Card and row titles |
@@ -159,13 +159,10 @@ a regression test; the computed cascade still needs a real-browser check.
 do **not** prove focus behaviour, computed contrast, tiles or mobile scrolling: UI changes also need the
 browser checks in [`handoff.md`](handoff.md#definition-of-done-for-ui-pull-requests).
 
-## 7. Token flow
+## 7. Token flow (implemented 2026-12-23)
 
-Today values are copied by hand into two places: `:root` in `worker/src/styles/input.css` (Basecoat
-variables) and `colors.brand` in `worker/tailwind.config.js`. They have already drifted (for example
-`textSecondary #757575` vs `--muted-foreground #55565A`).
-
-Target (plan milestone M2):
+`docs/design/tokens.json` is the only place to edit values. `node worker/scripts/build-tokens.mjs`
+(run by `npm run build`, checked by `npm run check`) generates:
 
 ```
 docs/design/tokens.json          ← edit values here only
@@ -173,8 +170,18 @@ docs/design/tokens.json          ← edit values here only
         ├─► worker/src/styles/tokens.css   --color-brand-primary: #047857; …
         │       └─ input.css maps Basecoat names: --primary: var(--color-brand-primary); …
         └─► worker/tailwind.tokens.cjs     imported by tailwind.config.js
-CI: build-tokens --check fails if generated files differ from tokens.json
+CI: `npm run check` runs build-tokens --check, fails if generated files differ from tokens.json
 ```
+
+Both generated files are committed (so a plain `git clone` + `wrangler dev` works without a build
+step) and re-derived by `npm run build`; `--check` just catches someone hand-editing a generated file
+or `tokens.json` without regenerating.
+
+Two pre-existing Android-palette values used only by `tailwind.config.js`'s `brand.*` (no page-level
+rule depends on them) are centralized under `color.android-legacy.*` **at their current values, not
+converged**: `text-secondary` (#757575, likely should be `color.text.muted` #55565A) and `divider`
+(#E0E0E0, likely should be `color.border.default` #DADCE0). Converging them is a visible color change
+on `/admin/users` and needs an explicit decision, not a silent fix in a refactor PR.
 
 Rules: no raw hex, px font sizes or durations in new CSS or templates; use the generated custom
 properties or Tailwind keys. A value that does not exist yet is added to `tokens.json` in the same PR.
