@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Visible change: headings are the system font instead of Barlow Condensed (refresh-plan M2).
 - Smallest text is now 12px (was 10–11px); input and select borders use `border.strong`
   (3.2:1) instead of the 1.4:1 divider grey.
+- "Buka lokasi" / "Lihat di peta" now open Google Maps instead of openstreetmap.org. The embedded
+  map still uses OpenStreetMap tiles.
+- Address, coordinate and admin filter fields are 16px on phones, so iOS Safari no longer zooms on focus.
 
 ### Added
 - `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff
