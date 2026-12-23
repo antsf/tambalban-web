@@ -85,7 +85,8 @@ export function layout(opts: LayoutOptions, body: string): string {
   <meta name="description" content="${esc(description)}" />
   ${admin ? `<meta name="robots" content="noindex" />` : ""}
   ${canonical ? `<link rel="canonical" href="${esc(canonical)}" />` : ""}
-  <meta name="theme-color" content="#8A2BE2" />
+  <meta name="theme-color" content="#17181A" />
+  <link rel="preload" href="/fonts/passion-one-700.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -110,7 +111,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   <script src="/vendor/basecoat/1.0.2/basecoat.min.js" defer></script>
   <script src="/vendor/basecoat/1.0.2/drawer.min.js" defer></script>
   <script src="/ui.js" defer></script>
-  ${maps ? `<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>` : ""}
+  ${maps ? `<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/vendor/markercluster/1.5.3/leaflet.markercluster.js"></script>` : ""}
   ${extraHead}
 </head>
 <body class="font-barlow bg-brand-surface text-brand-onSurface ${bodyClass}">

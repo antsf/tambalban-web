@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- New look taken from roadside tyre-repair signs: ink and signal-yellow colors, the self-hosted
+  Passion One display face, a tyre logo and tread edge, tyre map markers with clustering, and large
+  call / route buttons. The home page now leads with "Cari di sekitar saya": the list sorts by
+  straight-line distance, shows it on a kilometre-post badge and widens until there are 5 results.
+  Without a location, entries with a phone number or address come first.
 - The site and API move to `tambalban.dpdns.org` (ADR 0001): pages on `workers.dev` redirect there,
   `/api` and `/images` keep working on both hosts, and migration 0003 rewrites stored image URLs
 - Design token pipeline (refresh-plan M2): `docs/design/tokens.json` is now the single source of
@@ -18,9 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   not converged (see design-system.md #7).
 - Removed Google Fonts (Barlow, Barlow Condensed, IBM Plex Mono) — they loaded on every page, not
   just `/admin` as old comments claimed, costing page weight on the slow-mobile-data users ADR 0001
-  is about. Headings and body text now use the system sans stack; data fields (phone/WhatsApp/dates/
+  is about. Body text now uses the system sans stack; data fields (phone/WhatsApp/dates/
   IDs) use a system monospace stack. CSP no longer allows `fonts.googleapis.com`/`fonts.gstatic.com`.
-  Visible change: headings are the system font instead of Barlow Condensed (refresh-plan M2).
 - Smallest text is now 12px (was 10–11px); input and select borders use `border.strong`
   (3.2:1) instead of the 1.4:1 divider grey.
 - "Buka lokasi" / "Lihat di peta" now open Google Maps instead of openstreetmap.org. The embedded

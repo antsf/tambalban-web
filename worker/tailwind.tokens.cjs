@@ -5,11 +5,11 @@
 module.exports = {
   "colors": {
     "brand": {
-      "primary": "#047857",
-      "primaryHover": "#065F46",
+      "primary": "#17181A",
+      "primaryHover": "#34363B",
       "onPrimary": "#FFFFFF",
-      "primaryContainer": "#D1FAE5",
-      "onPrimaryContainer": "#064E3B",
+      "primaryContainer": "#FFF1B8",
+      "onPrimaryContainer": "#17181A",
       "secondary": "#55565A",
       "surface": "#F8F9FA",
       "surfaceContainerLow": "#F3F4F5",
@@ -32,8 +32,8 @@ module.exports = {
   },
   "fontFamily": {
     "disp": [
-      "\"Segoe UI\"",
-      "ui-sans-serif",
+      "Papan",
+      "\"Arial Narrow\"",
       "system-ui",
       "sans-serif"
     ],

@@ -139,9 +139,8 @@ function canvas(width, height) {
 }
 
 // ---------- brand colors ----------
-const EMERALD = [5, 150, 105, 255];
-const EMERALD_DARK = [4, 120, 87, 255];
-const DARK = [15, 23, 42, 255];
+const YELLOW = [255, 196, 0, 255];
+const DARK = [23, 24, 26, 255];
 const LIGHT = [248, 250, 252, 255];
 
 /** Tire glyph: light outer rim, dark body, light hub, light tread blocks. */
@@ -155,7 +154,7 @@ function drawTire(c, cx, cy, outer, body, hub, treads) {
     const ty = cy + Math.sin(ang) * r;
     c.fillCircle(tx, ty, treads[i].size, LIGHT);
   }
-  c.fillCircle(cx, cy, hub, LIGHT);
+  c.fillCircle(cx, cy, hub, YELLOW);
 }
 
 // ---------- og-image.png (1200x630) ----------
@@ -163,21 +162,12 @@ function makeOgImage() {
   const W = 1200;
   const H = 630;
   const c = canvas(W, H);
-  for (let y = 0; y < H; y++) {
-    const t = y / H;
-    const color = [
-      Math.round(EMERALD[0] + (EMERALD_DARK[0] - EMERALD[0]) * t),
-      Math.round(EMERALD[1] + (EMERALD_DARK[1] - EMERALD[1]) * t),
-      Math.round(EMERALD[2] + (EMERALD_DARK[2] - EMERALD[2]) * t),
-      255,
-    ];
-    for (let x = 0; x < W; x++) c.set(x, y, color);
-  }
+  c.fillRect(0, 0, W, H, DARK);
   drawTire(
     c, 940, 315, 230, 190, 96,
     Array.from({ length: 12 }, (_, i) => ({ angle: i * 30 + 15, r: 170, size: 26 })),
   );
-  c.drawText("TAMBALBAN", 96, 200, 12, LIGHT);
+  c.drawText("TAMBALBAN", 96, 200, 12, YELLOW);
   c.drawText("PETA BENGKEL TAMBAL BAN", 96, 320, 5, [255, 255, 255, 220]);
   c.drawText("TERVERIFIKASI DI INDONESIA", 96, 356, 5, [255, 255, 255, 220]);
   return encodePng(W, H, c.data);
@@ -187,7 +177,7 @@ function makeOgImage() {
 function makeAppleTouchIcon() {
   const S = 180;
   const c = canvas(S, S);
-  c.fillRect(0, 0, S, S, EMERALD);
+  c.fillRect(0, 0, S, S, YELLOW);
   drawTire(
     c, 90, 90, 78, 64, 32,
     Array.from({ length: 8 }, (_, i) => ({ angle: i * 45 + 22.5, r: 56, size: 9 })),
