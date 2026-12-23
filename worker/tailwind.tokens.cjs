@@ -31,18 +31,23 @@ module.exports = {
   },
   "fontFamily": {
     "disp": [
-      "\"Barlow Condensed\"",
-      "Arial",
+      "\"Segoe UI\"",
+      "ui-sans-serif",
+      "system-ui",
       "sans-serif"
     ],
     "barlow": [
-      "Barlow",
-      "Arial",
+      "\"Segoe UI\"",
+      "ui-sans-serif",
+      "system-ui",
       "sans-serif"
     ],
     "plexmono": [
-      "\"IBM Plex Mono\"",
-      "\"Courier New\"",
+      "ui-monospace",
+      "SFMono-Regular",
+      "Menlo",
+      "Consolas",
+      "\"Liberation Mono\"",
       "monospace"
     ]
   }

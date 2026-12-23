@@ -45,7 +45,7 @@ dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token f
 
 | Token | Size / line height | Where |
 |---|---|---|
-| `typography.display` | 40 / 1.04, Barlow Condensed 700 | Home hero only |
+| `typography.display` | 40 / 1.04, system sans 700 | Home hero only |
 | `typography.h1` | 34 / 1.12 (30 below 540 px) | One per page |
 | `typography.h2` | 24 / 1.2 | Section titles |
 | `typography.h3` | 17 / 1.3, semibold | Card and row titles |

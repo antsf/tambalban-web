@@ -49,8 +49,15 @@ Done when: site and `/api/v2` load on all four carriers; old URL redirects.
       Done 2026-12-23. Two known-drift Android-legacy values (`text-secondary`, `divider`) were
       centralized at their *current* values, not converged — that's a visible color change needing
       a separate explicit decision.
-- [ ] Remove unused web fonts (Barlow, IBM Plex Mono) once no page needs them; raise 10–11 px text to 12 px;
-      input borders to `border.strong`.
+- [x] Remove Google Fonts (Barlow, Barlow Condensed, IBM Plex Mono). Done 2026-12-23: they were
+      loaded unconditionally on every page (not admin-only as the old comments claimed), costing
+      real page weight on exactly the slow-mobile-data users ADR 0001 is about, and the pairing
+      reads as a generic AI-generated template. `font.family.heading/admin-display/admin-body` now
+      resolve to `font.family.body` (system sans); `admin-mono` is a real system monospace stack.
+      Template classes (`font-disp`, `font-barlow`, `font-plexmono`) kept as-is — only their
+      `tokens.json` values changed, so no template edits were needed. CSP `style-src`/`font-src` no
+      longer allow `fonts.googleapis.com`/`fonts.gstatic.com`.
+- [ ] Raise 10–11 px text to 12 px; input borders to `border.strong`.
 - [ ] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both
       `routes.ts` (HTML) and `routes-d1.ts` (API); remove the duplicated admin logic.
 - [ ] Workshops query: bounding box or `near` required, `limit` ≤ 200, `truncated` flag, `distance_m`;

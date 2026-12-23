@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   change — `input.css` and `tailwind.config.js` now reference the generated values instead of
   hand-copied hex. Two known-drift Android-legacy colors were centralized at their current values,
   not converged (see design-system.md #7).
+- Removed Google Fonts (Barlow, Barlow Condensed, IBM Plex Mono) — they loaded on every page, not
+  just `/admin` as old comments claimed, costing page weight on the slow-mobile-data users ADR 0001
+  is about. Headings and body text now use the system sans stack; data fields (phone/WhatsApp/dates/
+  IDs) use a system monospace stack. CSP no longer allows `fonts.googleapis.com`/`fonts.gstatic.com`.
+  Visible change: headings are the system font instead of Barlow Condensed (refresh-plan M2).
 
 ### Added
 - `docs/`: product spec v2, user and admin flows, design system with design tokens, design handoff
