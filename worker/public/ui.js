@@ -14,12 +14,46 @@
   const inIndonesia = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && lat >= -11 && lat <= 6 && lon >= 95 && lon <= 141;
   const services = { motorcycle_tyres: 'Ban motor', car_tyres: 'Ban mobil', truck_tyres: 'Ban truk', tubeless_repair: 'Tambal tubeless', vulcanizer: 'Vulkanisir', balancing: 'Balancing', spooring: 'Spooring', roadside_service: 'Servis panggilan' };
   const boostedLink = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"';
+  function kmBetween(a, lat, lon) {
+    const rad = deg => deg * Math.PI / 180;
+    const h = Math.sin(rad(lat - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(lat)) * Math.sin(rad(lon - a[1]) / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(h));
+  }
+  // Straight-line order once the driver shares a location; otherwise rows a driver can act on come first.
+  function arrange(rows, origin) {
+    const score = row => origin
+      ? (Number.isFinite(row.lat) && Number.isFinite(row.lon) ? -kmBetween(origin, row.lat, row.lon) : -Infinity)
+      : (row.phone || row.whatsapp ? 2 : 0) + (row.address ? 1 : 0);
+    return rows.slice().sort((x, y) => score(y) - score(x));
+  }
+  function marker(className, size) {
+    if (!window.L.divIcon) return {};
+    return { icon: window.L.divIcon({ className, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2] }) };
+  }
+  function markerLayer(map) {
+    if (!window.L.markerClusterGroup) return window.L.layerGroup().addTo(map);
+    return window.L.markerClusterGroup({
+      showCoverageOnHover: false, maxClusterRadius: 48, animate: !reducedMotion(),
+      iconCreateFunction: cluster => window.L.divIcon({ className: 'ban-cluster', html: String(cluster.getChildCount()), iconSize: [44, 44] })
+    }).addTo(map);
+  }
+  function route(row) {
+    if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
+    return `<a href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}" target="_blank" rel="noopener noreferrer" class="contact-link">Rute</a>`;
+  }
+  function distancePost(row, origin) {
+    if (!origin || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
+    const km = kmBetween(origin, row.lat, row.lon);
+    const near = km < 0.95;
+    const value = near ? String(Math.max(10, Math.round(km * 100) * 10)) : km.toLocaleString('id-ID', { maximumFractionDigits: km < 10 ? 1 : 0 });
+    return `<span class="patok"><b>${value}</b><small>${near ? 'm' : 'km'}</small></span>`;
+  }
   function contactLinks(row) {
     const result = [];
     const whatsapp = String(row.whatsapp || '').replace(/\D/g, '');
     const phone = String(row.phone || '').replace(/[^+\d()-]/g, '');
-    if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" class="contact-link">WhatsApp</a>`);
-    if (phone) result.push(`<a href="tel:${escape(phone)}" class="contact-link">Telepon</a>`);
+    if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" class="contact-link utama">WhatsApp</a>`);
+    if (phone) result.push(`<a href="tel:${escape(phone)}" class="contact-link utama">Telepon</a>`);
     // A persisted URL is still untrusted. Escaping alone cannot block javascript:.
     try {
       const url = new URL(row.website);
@@ -28,11 +62,11 @@
     return result.join('');
   }
   function popup(row) {
-    return `<div class="workshop-popup"><strong>${escape(row.name)}</strong><p>${escape([row.address, row.city, row.province].filter(Boolean).join(', '))}</p>${row.opening_hours ? `<p>Jam tercatat: ${escape(row.opening_hours)}</p>` : ''}<a href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>Lihat detail →</a><div class="contact-links">${contactLinks(row)}</div></div>`;
+    return `<div class="workshop-popup"><strong>${escape(row.name)}</strong><p>${escape([row.address, row.city, row.province].filter(Boolean).join(', '))}</p>${row.opening_hours ? `<p>Jam tercatat: ${escape(row.opening_hours)}</p>` : ''}<a href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>Lihat detail</a><div class="contact-links">${contactLinks(row)}${route(row)}</div></div>`;
   }
-  function resultRow(row) {
+  function resultRow(row, origin) {
     const available = Object.keys(services).filter(key => row[key]).slice(0, 3);
-    return `<li class="result-row" data-workshop-id="${escape(row.id)}"><div class="result-top"><a class="result-name" href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>${escape(row.name)}</a><button type="button" class="btn" data-variant="ghost" data-action="select-workshop" data-id="${escape(row.id)}" aria-label="Tunjukkan ${escape(row.name)} di peta" aria-pressed="false">Peta ↗</button></div><p class="result-address">${escape([row.address, row.city].filter(Boolean).join(', ') || 'Alamat belum dicatat')}</p>${available.length ? `<p class="service-tags">${available.map(key => `<span class="badge">${services[key]}</span>`).join('')}</p>` : ''}<div class="contact-links">${contactLinks(row)}</div></li>`;
+    return `<li class="result-row" data-workshop-id="${escape(row.id)}"><div class="result-top"><div class="result-main"><a class="result-name" href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>${escape(row.name)}</a><p class="result-address">${escape([row.address, row.city].filter(Boolean).join(', ') || 'Alamat belum dicatat')}</p></div>${distancePost(row, origin)}</div>${available.length ? `<p class="service-tags">${available.map(key => `<span class="badge">${services[key]}</span>`).join('')}</p>` : ''}<div class="contact-links">${contactLinks(row)}${route(row)}<button type="button" class="btn map-link" data-variant="ghost" data-action="select-workshop" data-id="${escape(row.id)}" aria-label="Lihat ${escape(row.name)} di peta" aria-pressed="false">Lihat di peta</button></div></li>`;
   }
   function toast(message, error = false) {
     const target = byId('toast');
@@ -60,7 +94,8 @@
     if (!marker) return;
     markSelected(state, id);
     state.map.setView(marker.getLatLng(), Math.max(state.map.getZoom(), 14), { animate: !reducedMotion() });
-    marker.openPopup();
+    if (state.layer.zoomToShowLayer) state.layer.zoomToShowLayer(marker, () => marker.openPopup());
+    else marker.openPopup();
     state.container.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
   function schedule(state) {
@@ -94,18 +129,24 @@
       const rows = await response.json();
       if (!Array.isArray(rows)) throw new Error('Invalid workshop response');
       if (!alive(state) || sequence !== state.sequence) return;
+      // A "nearest" list with one or two entries is not much help: widen until there is a choice.
+      if (state.widen && rows.length < 5 && state.map.getZoom() > 9) { state.map.setZoom(state.map.getZoom() - 1); return; }
+      state.widen = false;
+      // Reloading after a pan replaces every marker; keep the selected workshop's popup open across it.
+      const reopen = state.markers.get(state.selected)?.isPopupOpen?.();
       state.layer.clearLayers(); state.markers.clear();
       for (const row of rows) {
         if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
-        const marker = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name }).addTo(state.layer).bindPopup(popup(row));
-        marker.on('click', () => markSelected(state, row.id));
-        state.markers.set(row.id, marker);
+        const pin = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 26) }).addTo(state.layer).bindPopup(popup(row));
+        pin.on('click', () => markSelected(state, row.id));
+        state.markers.set(row.id, pin);
       }
       text('count', rows.length + ' bengkel di area peta');
       text('map-hint', rows.length ? 'Pilih bengkel untuk detail atau hubungi langsung.' : 'Belum ada bengkel di area ini. Geser peta, ubah pencarian, atau tambah lokasi bengkel.');
       const list = byId('results-list');
-      if (list) { list.innerHTML = rows.map(resultRow).join(''); window.htmx?.process(list); }
+      if (list) { list.innerHTML = arrange(rows, state.origin).map(row => resultRow(row, state.origin)).join(''); window.htmx?.process(list); }
       markSelected(state, state.selected);
+      if (reopen) state.markers.get(state.selected)?.openPopup();
     } catch (error) {
       if (!alive(state) || sequence !== state.sequence || error.name === 'AbortError') return;
       text('map-hint', 'Gagal memuat bengkel. Periksa koneksi dan coba lagi. Hasil sebelumnya mungkin tidak sesuai area baru.');
@@ -119,7 +160,7 @@
     if (!alive(state)) return;
     if (!inIndonesia(lat, lon)) { text('pick-note', 'Koordinat di luar Indonesia. Pilih lokasi di wilayah Indonesia.'); return; }
     if (state.pin) state.map.removeLayer(state.pin);
-    state.pin = window.L.marker([lat, lon]).addTo(state.map);
+    state.pin = window.L.marker([lat, lon], marker('ban-marker', 30)).addTo(state.map);
     if (writeCoordinates) {
       if (byId('lat')) byId('lat').value = lat.toFixed(6);
       if (byId('lon')) byId('lon').value = lon.toFixed(6);
@@ -145,8 +186,18 @@
       const { latitude: lat, longitude: lon } = position.coords;
       if (!inIndonesia(lat, lon)) { text(status, 'Lokasi Anda di luar Indonesia. Cari alamat atau pilih titik di peta.'); return; }
       if (state.kind === 'picker') setPin(state, lat, lon);
-      else state.map.setView([lat, lon], 14, { animate: !reducedMotion() });
-      text(status, 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.');
+      else {
+        state.origin = [lat, lon];
+        state.widen = true;
+        if (window.L.divIcon) {
+          if (state.me) state.map.removeLayer(state.me);
+          state.me = window.L.marker([lat, lon], { title: 'Lokasi Anda', alt: 'Lokasi Anda', interactive: false, ...marker('user-dot', 18) }).addTo(state.map);
+        }
+        state.map.setView([lat, lon], 13, { animate: !reducedMotion() });
+        schedule(state);
+        state.container.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      }
+      text(status, state.kind === 'picker' ? 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.' : 'Daftar diurutkan dari yang terdekat (jarak garis lurus). Posisi perangkat bisa kurang akurat.');
     }, error => {
       if (!alive(state) || attempt !== state.locationAttempt) return;
       text(status, error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.');
@@ -206,7 +257,11 @@
         const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; css.dataset.leaflet = ''; document.head.append(css);
       }
       const script = document.createElement('script'); script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.onload = () => resolve(); script.onerror = () => { script.remove(); leafletPromise = null; reject(new Error('Leaflet unavailable')); }; document.head.append(script);
+      script.onload = () => {
+        // Clustering is an enhancement: without it the map falls back to plain markers.
+        const cluster = document.createElement('script'); cluster.src = '/vendor/markercluster/1.5.3/leaflet.markercluster.js';
+        cluster.onload = () => resolve(); cluster.onerror = () => resolve(); document.head.append(cluster);
+      }; script.onerror = () => { script.remove(); leafletPromise = null; reject(new Error('Leaflet unavailable')); }; document.head.append(script);
     });
     return leafletPromise;
   }
@@ -222,7 +277,7 @@
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
     tiles.on('tileerror', () => { if (alive(state)) text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.'); });
-    if (kind === 'discovery') { state.layer = window.L.layerGroup().addTo(map); map.on('moveend', () => schedule(state)); load(state); }
+    if (kind === 'discovery') { state.layer = markerLayer(map); map.on('moveend', () => schedule(state)); load(state); }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
     if (typeof ResizeObserver !== 'undefined') {
       let lastWidth = 0, lastHeight = 0;

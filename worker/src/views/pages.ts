@@ -37,7 +37,7 @@ function popup(w){
 }
 function rowHtml(w){
   const city=esc(w.city||'');
-  const tel=w.phone? '<a class="font-medium text-brand-primary hover:underline" href="tel:'+esc(w.phone)+'">Telepon</a>':'';
+  const tel=w.phone? '<a class="font-medium text-brand-primary underline" href="tel:'+esc(w.phone)+'">Telepon</a>':'';
   return '<li role="button" tabindex="0" onclick="focusMarker(\\''+esc(w.id)+'\\')" onkeydown="if(event.key===\\'Enter\\'||event.key===\\' \\'){event.preventDefault();focusMarker(\\''+esc(w.id)+'\\')}" class="cursor-pointer rounded-lg border border-brand-divider bg-white px-3 py-2 hover:border-brand-primary hover:shadow-sm">'
     +'<div class="flex items-center justify-between gap-3">'
     +'<div class="min-w-0">'
@@ -181,10 +181,11 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
   const body = `
     <div class="discovery">
       ${flash}
-      <div class="discovery-heading">${pageHeading("Cari tambal ban.", "Temukan bengkel di peta, lalu hubungi langsung.")}<span class="eyebrow">PETA BENGKEL · INDONESIA</span></div>
+      <div class="discovery-heading">${pageHeading("Ban bocor?", "Cari tambal ban terdekat, lalu telepon atau datangi.")}</div>
       <form id="discovery-search" role="search" class="search-toolbar">
-        <div class="search-field"><label for="q">Nama, alamat, atau kota</label><input id="q" name="search" type="search" class="input" placeholder="Cari bengkel di area peta…" aria-describedby="search-help" /></div>
-        ${button("Cari", { type: "submit" })}${button("Lokasi saya", { variant: "outline", action: "locate" })}
+        ${button("Cari di sekitar saya", { action: "locate", className: "locate-cta" })}
+        <div class="search-field"><label for="q">Nama, alamat, atau kota</label><input id="q" name="search" type="search" class="input" placeholder="Contoh: Abadi Ban, Surabaya" aria-describedby="search-help" /></div>
+        ${button("Cari", { type: "submit", variant: "outline" })}
         <a class="btn results-jump" data-variant="outline" href="#results-panel">Lihat daftar ↓</a>
       </form>
       <p id="search-help" class="toolbar-hint">Hasil mengikuti area peta. Geser atau perbesar untuk mencari di wilayah lain.</p>
@@ -199,7 +200,7 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
           <ul id="results-list" aria-label="Daftar bengkel yang tampil di peta"></ul>
           <p class="results-footnote">Jam buka dan layanan dapat berubah. Konfirmasi dulu ke bengkel.</p>`, "results-panel", "results-panel")}
       </div>
-      <div class="contribution-note"><p>Ada bengkel yang belum tercatat?</p><a href="/submit">Tambah lokasi bengkel →</a></div>
+      <div class="contribution-note"><p>Ada bengkel yang belum tercatat?</p><a href="/submit">Tambah lokasi bengkel</a></div>
       <noscript><p class="alert">Peta memerlukan JavaScript. Aktifkan JavaScript untuk mencari lokasi bengkel.</p></noscript>
     </div>`;
   return layout({ title: "Peta", active: "home", maps: true, bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
@@ -229,20 +230,19 @@ export function workshopDetailPage(
     ["Instagram", w.instagram],
   ];
 
-  const MONO_LABELS = new Set(["Telepon", "WhatsApp"]);
   const detailRows = rows
     .filter(([, v]) => v)
     .map(
       ([label, v]) =>
-        `<div class="flex justify-between gap-4 border-b border-brand-divider py-2 text-sm"><dt class="text-brand-textSecondary">${esc(label)}</dt><dd class="font-medium text-brand-onSurface${MONO_LABELS.has(label) ? " font-plexmono" : ""}">${esc(v!)}</dd></div>`,
+        `<div class="flex justify-between gap-4 border-b border-brand-divider py-2 text-sm"><dt class="text-brand-textSecondary">${esc(label)}</dt><dd class="font-medium text-brand-onSurface">${esc(v!)}</dd></div>`,
     )
     .join("");
 
   const body = `
     <div class="mx-auto max-w-2xl space-y-6">
-      <a href="/" class="text-sm font-medium text-brand-primary hover:underline">&larr; Kembali ke peta</a>
+      <a href="/" class="text-sm font-medium text-brand-primary underline">&larr; Kembali ke peta</a>
       <div>
-        <h1 class="font-disp tracking-tight text-2xl font-semibold text-brand-onSurface">${esc(w.name)}</h1>
+        <h1 class="font-disp text-4xl font-bold leading-none text-brand-onSurface">${esc(w.name)}</h1>
         <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-brand-textSecondary">
           ${badge("Terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer")}
           ${w.city ? `<span>${esc(w.city)}</span>` : ""}
@@ -257,10 +257,10 @@ export function workshopDetailPage(
         ${svc.length ? `<div class="flex justify-between gap-3 border-b border-brand-divider py-2 text-sm"><dt class="text-brand-textSecondary">Layanan</dt><dd class="flex flex-wrap justify-end gap-1.5">${svc.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join("")}</dd></div>` : ""}
       </dl>
 
-      <div class="flex flex-wrap gap-3">
-        ${w.whatsapp ? `<a class="flex-1 rounded-lg bg-brand-primary px-4 py-2 text-center text-sm font-medium text-white hover:bg-brand-primaryHover" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
-        ${w.phone ? `<a class="flex-1 rounded-lg border border-brand-divider px-4 py-2 text-center text-sm font-medium text-brand-onSurface hover:bg-brand-surface" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
-        ${w.lat !== undefined && w.lon !== undefined ? `<a class="flex-1 rounded-lg border border-brand-divider px-4 py-2 text-center text-sm font-medium text-brand-onSurface hover:bg-brand-surface" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
+      <div class="contact-links aksi">
+        ${w.whatsapp ? `<a class="contact-link utama" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
+        ${w.phone ? `<a class="contact-link utama" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
+        ${w.lat !== undefined && w.lon !== undefined ? `<a class="contact-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
       </div>
     </div>`;
 
@@ -305,7 +305,7 @@ export function loginPage(error?: string, session: { email: string | null; admin
         ${button("Masuk", { type: "submit", className: "full-width" })}
       </form>
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Belum punya akun?
-        <a href="/register" class="font-medium text-brand-primary hover:underline">Daftar</a></p>
+        <a href="/register" class="font-medium text-brand-primary underline">Daftar</a></p>
     </div>`;
   return layout({ title: "Masuk", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
@@ -322,7 +322,7 @@ export function registerPage(error?: string, session: { email: string | null; ad
         ${button("Daftar", { type: "submit", className: "full-width" })}
       </form>
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Sudah punya akun?
-        <a href="/login" class="font-medium text-brand-primary hover:underline">Masuk</a></p>
+        <a href="/login" class="font-medium text-brand-primary underline">Masuk</a></p>
     </div>`;
   return layout({ title: "Daftar", active: "register", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
@@ -335,14 +335,14 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
         <h1 class="font-disp tracking-tight mb-2 text-xl font-semibold">Sesi admin terpisah dari akun kontributor</h1>
         <p class="mb-6 text-sm text-brand-textSecondary">Sesi admin hanya untuk peninjauan. Untuk menambah bengkel, masuk dengan akun kontributor (email & password yang sama di aplikasi Android).</p>
         <a href="/login" class="inline-block rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk sebagai kontributor</a>
-        <p class="mt-3 text-sm text-brand-textSecondary">Belum punya akun? <a href="/register" class="font-medium text-brand-primary hover:underline">Daftar</a></p>
+        <p class="mt-3 text-sm text-brand-textSecondary">Belum punya akun? <a href="/register" class="font-medium text-brand-primary underline">Daftar</a></p>
       </div>`
       : `
       <div class="mx-auto max-w-sm rounded-xl border border-brand-divider bg-white p-8 text-center">
         <h1 class="font-disp tracking-tight mb-2 text-xl font-semibold">Masuk dulu untuk menambah</h1>
         <p class="mb-6 text-sm text-brand-textSecondary">Setiap tambahan tercatat atas nama akunmu.</p>
         <a href="/login" class="inline-block rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk</a>
-        <p class="mt-3 text-sm text-brand-textSecondary">Belum punya akun? <a href="/register" class="font-medium text-brand-primary hover:underline">Daftar</a></p>
+        <p class="mt-3 text-sm text-brand-textSecondary">Belum punya akun? <a href="/register" class="font-medium text-brand-primary underline">Daftar</a></p>
       </div>`;
     return layout({ title: "Tambah bengkel", active: "submit", admin: isAdmin, bodyClass: "flex min-h-screen flex-col" }, body);
   }
@@ -433,7 +433,7 @@ export function adminLoginPage(error?: string): string {
 
 function submissionCard(row: UnverifiedSubmission): string {
   const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
+    ? `<a class="text-brand-primary underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
     : "";
   const meta = [
     row.city ? esc(row.city) : "",
@@ -507,7 +507,7 @@ export function adminQueuePage(rows: UnverifiedSubmission[]): string {
   const body = `
     <div class="flex items-center justify-between">
       <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Antrian kiriman (${rows.length})</h1>
-      <a href="/admin" class="text-sm text-brand-primary hover:underline">Muat ulang</a>
+      <a href="/admin" class="text-sm text-brand-primary underline">Muat ulang</a>
     </div>
     <div id="bulk-bar" class="hidden mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tertiaryContainer bg-brand-tertiaryContainer px-4 py-3">
       <span id="bulk-count" class="text-sm font-medium text-brand-onTertiaryContainer"></span>
@@ -542,7 +542,7 @@ function adminDataRow(row: Workshop): string {
     ? `<p class="mt-1 text-xs text-brand-textSecondary">${services.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join(" ")}</p>`
     : "";
   const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary hover:underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
+    ? `<a class="text-brand-primary underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
     : "";
   const meta = [
     row.city ? esc(row.city) : "",
@@ -618,7 +618,7 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery): strin
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Semua data</h1>
-        <a href="/admin/data" class="text-sm text-brand-primary hover:underline">Muat ulang</a>
+        <a href="/admin/data" class="text-sm text-brand-primary underline">Muat ulang</a>
       </div>
       <form hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" class="flex flex-wrap items-center gap-2">
         <input type="hidden" name="limit" value="${limit}" />
@@ -661,7 +661,7 @@ export function adminUsersPage(users: AdminUser[], total: number, query: { searc
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Pengguna (${total})</h1>
-        <a href="/admin/users" class="text-sm text-brand-primary hover:underline">Muat ulang</a>
+        <a href="/admin/users" class="text-sm text-brand-primary underline">Muat ulang</a>
       </div>
       <form method="get" action="/admin/users" class="flex flex-wrap items-center gap-2">
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari email / telepon…" aria-label="Cari email atau telepon pengguna"
@@ -724,7 +724,7 @@ export function adminReviewsPage(
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Ulasan (${reviews.length} baris termuat)</h1>
-        <a href="/admin/reviews" class="text-sm text-brand-primary hover:underline">Muat ulang</a>
+        <a href="/admin/reviews" class="text-sm text-brand-primary underline">Muat ulang</a>
       </div>
       <form method="get" action="/admin/reviews" class="flex flex-wrap items-center gap-2">
         <select name="rating" aria-label="Filter rating" onchange="this.form.submit()"

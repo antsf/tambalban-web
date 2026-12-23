@@ -13,7 +13,7 @@ For how a design becomes code, see [`handoff.md`](handoff.md).
 2. **Designed for a stressful moment.** One obvious next action per screen. Large targets. Plain words.
 3. **Honest.** Never show invented distance, opening status, ratings or contact data. Missing data is
    visible and fixable (*Belum ada data · bantu lengkapi*).
-4. **Light.** System fonts for body text, server-rendered HTML, one small script. Every byte is paid for
+4. **Light.** System fonts for body text (one self-hosted 7 KB display face, see Typography), server-rendered HTML, one small script. Every byte is paid for
    on mobile data.
 5. **Accessible by default.** WCAG 2.2 AA is the floor, not a review step.
 
@@ -30,7 +30,8 @@ dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token f
 | Surface | `color.bg.surface` | Cards, header, inputs, panels | Page background |
 | Quiet surface | `color.bg.subtle` | Service tags, secondary areas | Text |
 | Text | `color.text.default` / `secondary` / `muted` | Body / on subtle surfaces / hints | `muted` for essential information on its own |
-| Primary | `color.brand.primary` | The one main action, links, markers | Large backgrounds |
+| Ink | `color.brand.primary` | Header, links, outlines, focus ring, marker rims | Body background |
+| Signal | `color.brand.signal` | The one main action, header wordmark, current nav item, marker hubs | Text on white |
 | Selected | `color.brand.tint` + `on-tint` | Current nav item, selected chip | Buttons |
 | Missing data | `color.status.warning-*` | *Belum ada data*, admin warnings | Errors |
 | Error / destructive | `color.status.danger*` | Failed actions, *Tolak*, *Hapus* | Missing data |
@@ -39,13 +40,18 @@ dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token f
 - Input, select and checkbox edges use `color.border.strong` (3.2:1). `border.default` (1.4:1) is for
   decorative dividers only.
 - Never convey state by color alone: pair it with text, an icon or a border change.
-- The logo uses `brand.primary`. The purple Android icon stays in the app; the web does not mix the two.
+- The look comes from painted roadside tyre-repair signs: ink and signal yellow, a tyre-tread edge under
+  the header, tyre markers, and a kilometre-post distance badge. The logo is a tyre in those two colors;
+  the purple Android icon stays in the app.
 
 ### Typography
 
+Headings, workshop names, distances and the wordmark use Passion One 700 (OFL, latin subset,
+`worker/public/fonts/`, CSS family `Papan`). Everything else is the system sans stack. No font CDN.
+
 | Token | Size / line height | Where |
 |---|---|---|
-| `typography.display` | 40 / 1.04, system sans 700 | Home hero only |
+| `typography.display` | 48 / 1.0, Passion One (44 below 540 px) | Home headline |
 | `typography.h1` | 34 / 1.12 (30 below 540 px) | One per page |
 | `typography.h2` | 24 / 1.2 | Section titles |
 | `typography.h3` | 17 / 1.3, semibold | Card and row titles |
