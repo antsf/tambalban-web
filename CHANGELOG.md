@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Neo-brutalist styling on top of the tyre-sign look: square corners, 3px ink lines, hard shadows
-  only on things that can be pressed, and a yellow signboard holding the search.
+  only on things that can be pressed, and a white signboard holding the search; yellow is kept for the main action.
 - Accessibility: all text on the public pages is at least 7:1, keyboard focus is a blue ring, main
   actions are 52-60px tall, call and route links name their workshop, map clusters and zoom buttons
   are labelled in Indonesian, and there is a "skip the map" link.

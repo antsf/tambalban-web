@@ -92,12 +92,11 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
 .page-heading p { color: var(--muted-foreground); font-size: 1rem; margin: 0; }
 
 /* The painted board: the one loud element. */
-.papan { background: var(--signal); border: var(--line); padding: 28px; margin-bottom: 24px; }
+.papan { background: #fff; border: var(--line); padding: 28px; margin-bottom: 24px; }
 .papan .page-heading h1 { font-size: clamp(3.5rem, 13vw, 5.5rem); line-height: .95; }
 .papan .page-heading p { color: var(--ink); font-size: 1.125rem; font-weight: 600; }
 .discovery-heading { margin-bottom: 20px; }
-.locate-cta { background: var(--ink) !important; color: #fff !important; box-shadow: 5px 5px 0 0 #fff; font-size: 1.125rem; padding-inline: 24px; }
-.locate-cta:active { box-shadow: 2px 2px 0 0 #fff; }
+.locate-cta { font-size: 1.125rem; padding-inline: 24px; }
 .search-toolbar { display: flex; align-items: flex-end; gap: 16px; }
 .search-field { flex: 1; min-width: 0; }
 .search-field label { display: block; font-size: .875rem; font-weight: 700; margin-bottom: 6px; }

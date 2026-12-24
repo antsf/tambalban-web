@@ -22,7 +22,7 @@ For how a design becomes code, see [`handoff.md`](handoff.md).
 - A hard shadow means "you can press this". Panels, boards and popups' contents get the 3px ink line
   only (the map popup and zoom box are the exception: they float over the map).
 - Square corners. Circles are reserved for tyres (logo, markers, clusters) and the kilometre post top.
-- One yellow signboard per page. Yellow fill on a button means the main action.
+- Large surfaces are white or ink. Yellow fill means the main action or a marker, never a background panel.
 - Text contrast 7:1 or better; focus ring `color.focus` (blue), yellow on the ink header.
 - Pressing moves the control into its shadow. No other motion.
 
