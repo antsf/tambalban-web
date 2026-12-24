@@ -33,13 +33,13 @@
   function markerLayer(map) {
     if (!window.L.markerClusterGroup) return window.L.layerGroup().addTo(map);
     return window.L.markerClusterGroup({
-      showCoverageOnHover: false, maxClusterRadius: 48, animate: !reducedMotion(),
-      iconCreateFunction: cluster => window.L.divIcon({ className: 'ban-cluster', html: String(cluster.getChildCount()), iconSize: [44, 44] })
+      showCoverageOnHover: false, maxClusterRadius: 64, animate: !reducedMotion(),
+      iconCreateFunction: cluster => window.L.divIcon({ className: 'ban-cluster', html: `${cluster.getChildCount()}<span class="sr-only"> bengkel, perbesar peta</span>`, iconSize: [48, 48] })
     }).addTo(map);
   }
   function route(row) {
     if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
-    return `<a href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}" target="_blank" rel="noopener noreferrer" class="contact-link">Rute</a>`;
+    return `<a href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}" target="_blank" rel="noopener noreferrer" aria-label="Rute ke ${escape(row.name)}" class="contact-link">Rute</a>`;
   }
   function distancePost(row, origin) {
     if (!origin || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
@@ -50,10 +50,11 @@
   }
   function contactLinks(row) {
     const result = [];
+    const name = escape(row.name);
     const whatsapp = String(row.whatsapp || '').replace(/\D/g, '');
     const phone = String(row.phone || '').replace(/[^+\d()-]/g, '');
-    if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" class="contact-link utama">WhatsApp</a>`);
-    if (phone) result.push(`<a href="tel:${escape(phone)}" class="contact-link utama">Telepon</a>`);
+    if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" aria-label="WhatsApp ${name}" class="contact-link utama">WhatsApp</a>`);
+    if (phone) result.push(`<a href="tel:${escape(phone)}" aria-label="Telepon ${name}" class="contact-link utama">Telepon</a>`);
     // A persisted URL is still untrusted. Escaping alone cannot block javascript:.
     try {
       const url = new URL(row.website);
@@ -88,14 +89,18 @@
       row.querySelector('[data-action="select-workshop"]')?.setAttribute('aria-pressed', String(selected));
     });
   }
+  function showPopup(state, marker) {
+    if (state.layer.zoomToShowLayer) state.layer.zoomToShowLayer(marker, () => marker.openPopup());
+    else marker.openPopup();
+  }
   function selectWorkshop(id) {
     const state = discovery();
     const marker = state?.markers.get(id);
     if (!marker) return;
     markSelected(state, id);
     state.map.setView(marker.getLatLng(), Math.max(state.map.getZoom(), 14), { animate: !reducedMotion() });
-    if (state.layer.zoomToShowLayer) state.layer.zoomToShowLayer(marker, () => marker.openPopup());
-    else marker.openPopup();
+    state.openId = id;
+    showPopup(state, marker);
     state.container.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
   function schedule(state) {
@@ -132,13 +137,15 @@
       // A "nearest" list with one or two entries is not much help: widen until there is a choice.
       if (state.widen && rows.length < 5 && state.map.getZoom() > 9) { state.map.setZoom(state.map.getZoom() - 1); return; }
       state.widen = false;
-      // Reloading after a pan replaces every marker; keep the selected workshop's popup open across it.
-      const reopen = state.markers.get(state.selected)?.isPopupOpen?.();
+      // Reloading after a pan replaces every marker, which closes popups; openId remembers
+      // the one the user asked for until they close it themselves.
+      state.redrawing = true;
       state.layer.clearLayers(); state.markers.clear();
+      state.redrawing = false;
       for (const row of rows) {
         if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
-        const pin = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 26) }).addTo(state.layer).bindPopup(popup(row));
-        pin.on('click', () => markSelected(state, row.id));
+        const pin = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 32) }).addTo(state.layer).bindPopup(popup(row), { maxWidth: Math.min(240, (state.container.clientWidth || 360) - 76), autoPanPadding: [8, 8] });
+        pin.on('click', () => { state.openId = row.id; markSelected(state, row.id); });
         state.markers.set(row.id, pin);
       }
       text('count', rows.length + ' bengkel di area peta');
@@ -146,7 +153,8 @@
       const list = byId('results-list');
       if (list) { list.innerHTML = arrange(rows, state.origin).map(row => resultRow(row, state.origin)).join(''); window.htmx?.process(list); }
       markSelected(state, state.selected);
-      if (reopen) state.markers.get(state.selected)?.openPopup();
+      const wanted = state.markers.get(state.openId);
+      if (wanted) showPopup(state, wanted);
     } catch (error) {
       if (!alive(state) || sequence !== state.sequence || error.name === 'AbortError') return;
       text('map-hint', 'Gagal memuat bengkel. Periksa koneksi dan coba lagi. Hasil sebelumnya mungkin tidak sesuai area baru.');
@@ -272,12 +280,15 @@
     const kind = container.dataset.map;
     let view = kind === 'picker' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
     try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
-    const map = window.L.map(container, { zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
+    const zoomButtons = window.L.control?.zoom;
+    const map = window.L.map(container, { zoomControl: !zoomButtons, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
+    // Bottom corner keeps the buttons clear of popups, which open upwards, and within thumb reach.
+    if (zoomButtons) zoomButtons({ position: 'bottomleft', zoomInTitle: 'Perbesar peta', zoomOutTitle: 'Perkecil peta' }).addTo(map);
     const state = { container, map, kind, markers: new Map(), sequence: 0, locationAttempt: 0, disposed: false, selected: container.dataset.selectedWorkshop || null };
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
     tiles.on('tileerror', () => { if (alive(state)) text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.'); });
-    if (kind === 'discovery') { state.layer = markerLayer(map); map.on('moveend', () => schedule(state)); load(state); }
+    if (kind === 'discovery') { state.layer = markerLayer(map); map.on('moveend', () => schedule(state)); map.on('popupclose', () => { if (!state.redrawing) state.openId = null; }); load(state); }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
     if (typeof ResizeObserver !== 'undefined') {
       let lastWidth = 0, lastHeight = 0;

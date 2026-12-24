@@ -17,6 +17,15 @@ For how a design becomes code, see [`handoff.md`](handoff.md).
    on mobile data.
 5. **Accessible by default.** WCAG 2.2 AA is the floor, not a review step.
 
+## Visual rules (neo-brutalism, 2026-12-23)
+
+- A hard shadow means "you can press this". Panels, boards and popups' contents get the 3px ink line
+  only (the map popup and zoom box are the exception: they float over the map).
+- Square corners. Circles are reserved for tyres (logo, markers, clusters) and the kilometre post top.
+- One yellow signboard per page. Yellow fill on a button means the main action.
+- Text contrast 7:1 or better; focus ring `color.focus` (blue), yellow on the ink header.
+- Pressing moves the control into its shadow. No other motion.
+
 ## 2. Tokens
 
 Names below are token paths in `tokens.json`; in CSS they become custom properties with dots replaced by

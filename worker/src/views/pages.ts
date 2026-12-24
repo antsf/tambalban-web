@@ -181,17 +181,20 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
   const body = `
     <div class="discovery">
       ${flash}
+      <div class="papan">
       <div class="discovery-heading">${pageHeading("Ban bocor?", "Cari tambal ban terdekat, lalu telepon atau datangi.")}</div>
       <form id="discovery-search" role="search" class="search-toolbar">
         ${button("Cari di sekitar saya", { action: "locate", className: "locate-cta" })}
         <div class="search-field"><label for="q">Nama, alamat, atau kota</label><input id="q" name="search" type="search" class="input" placeholder="Contoh: Abadi Ban, Surabaya" aria-describedby="search-help" /></div>
         ${button("Cari", { type: "submit", variant: "outline" })}
-        <a class="btn results-jump" data-variant="outline" href="#results-panel">Lihat daftar ↓</a>
+        <a class="btn results-jump" data-variant="ghost" href="#results-panel">Lihat daftar</a>
       </form>
       <p id="search-help" class="toolbar-hint">Hasil mengikuti area peta. Geser atau perbesar untuk mencari di wilayah lain.</p>
+      </div>
       <p id="location-status" role="status" aria-live="polite"></p>
       <div class="discovery-grid">
         <section class="map-panel" aria-label="Peta lokasi bengkel">
+          <a class="skip-map" href="#results-panel" hx-boost="false">Lewati peta, ke daftar bengkel</a>
           <div id="map" data-map="discovery" role="region" aria-label="Peta bengkel terverifikasi"></div>
           <div class="map-caption"><span class="map-key"><i aria-hidden="true"></i>Lokasi bengkel</span><span>Data terverifikasi & OpenStreetMap</span></div>
         </section>
@@ -200,7 +203,7 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
           <ul id="results-list" aria-label="Daftar bengkel yang tampil di peta"></ul>
           <p class="results-footnote">Jam buka dan layanan dapat berubah. Konfirmasi dulu ke bengkel.</p>`, "results-panel", "results-panel")}
       </div>
-      <div class="contribution-note"><p>Ada bengkel yang belum tercatat?</p><a href="/submit">Tambah lokasi bengkel</a></div>
+      <div class="contribution-note"><p>Ada bengkel yang belum tercatat?</p><a class="btn" data-variant="primary" href="/submit">Tambah lokasi bengkel</a></div>
       <noscript><p class="alert">Peta memerlukan JavaScript. Aktifkan JavaScript untuk mencari lokasi bengkel.</p></noscript>
     </div>`;
   return layout({ title: "Peta", active: "home", maps: true, bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
@@ -234,27 +237,27 @@ export function workshopDetailPage(
     .filter(([, v]) => v)
     .map(
       ([label, v]) =>
-        `<div class="flex justify-between gap-4 border-b border-brand-divider py-2 text-sm"><dt class="text-brand-textSecondary">${esc(label)}</dt><dd class="font-medium text-brand-onSurface">${esc(v!)}</dd></div>`,
+        `<div class="flex justify-between gap-4 border-b border-brand-divider py-3 text-base"><dt class="text-brand-textSecondary">${esc(label)}</dt><dd class="font-medium text-brand-onSurface">${esc(v!)}</dd></div>`,
     )
     .join("");
 
   const body = `
     <div class="mx-auto max-w-2xl space-y-6">
-      <a href="/" class="text-sm font-medium text-brand-primary underline">&larr; Kembali ke peta</a>
-      <div>
+      <a href="/" class="back-link">Kembali ke peta</a>
+      <div class="papan papan-judul">
         <h1 class="font-disp text-4xl font-bold leading-none text-brand-onSurface">${esc(w.name)}</h1>
-        <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-brand-textSecondary">
+        <p class="mt-1 flex flex-wrap items-center gap-2 font-semibold">
           ${badge("Terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer")}
           ${w.city ? `<span>${esc(w.city)}</span>` : ""}
-          ${w.source === "osm" ? `<span class="text-xs text-brand-textSecondary">(OpenStreetMap)</span>` : ""}
+          ${w.source === "osm" ? `<span>(OpenStreetMap)</span>` : ""}
         </p>
       </div>
 
-      ${w.image_url ? `<img src="${esc(w.image_url)}" alt="${esc(w.name)}" class="aspect-video w-full rounded-xl border border-brand-divider object-cover" />` : ""}
+      ${w.image_url ? `<img src="${esc(w.image_url)}" alt="${esc(w.name)}" class="aspect-video w-full papan-data object-cover" />` : ""}
 
-      <dl class="rounded-xl border border-brand-divider bg-white px-5 py-2">
+      <dl class="papan-data px-5 py-2">
         ${detailRows}
-        ${svc.length ? `<div class="flex justify-between gap-3 border-b border-brand-divider py-2 text-sm"><dt class="text-brand-textSecondary">Layanan</dt><dd class="flex flex-wrap justify-end gap-1.5">${svc.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join("")}</dd></div>` : ""}
+        ${svc.length ? `<div class="flex justify-between gap-3 border-b border-brand-divider py-3 text-base"><dt class="text-brand-textSecondary">Layanan</dt><dd class="flex flex-wrap justify-end gap-1.5">${svc.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join("")}</dd></div>` : ""}
       </dl>
 
       <div class="contact-links aksi">
@@ -366,7 +369,7 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
           <label for="addr" class="mb-1 block text-sm font-medium text-brand-onSurface">2. Cari alamat</label>
           <div class="flex gap-2">
             <input id="addr" type="text" placeholder="Alamat / nama jalan / kota…"
-              class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+              class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
             <button type="button" data-action="geocode" class="btn shrink-0">Cari</button>
           </div>
           <p id="geocode-msg" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary"></p>
@@ -376,12 +379,12 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
             <div>
               <label for="lat" class="mb-1 block text-sm font-medium text-brand-onSurface">Latitude</label>
               <input id="lat" name="lat" type="number" step="any" min="-11" max="6" required
-                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
             </div>
             <div>
               <label for="lon" class="mb-1 block text-sm font-medium text-brand-onSurface">Longitude</label>
               <input id="lon" name="lon" type="number" step="any" min="95" max="141" required
-                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer" />
+                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
             </div>
           </div>
           <input type="hidden" id="image_url" name="image_url" />
@@ -450,7 +453,7 @@ function submissionCard(row: UnverifiedSubmission): string {
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0">
-            <h3 class="font-disp font-semibold text-brand-onSurface">${esc(row.name)}</h3>
+            <h2 class="font-disp text-xl font-semibold text-brand-onSurface">${esc(row.name)}</h2>
             ${meta ? `<p class="mt-1 text-sm text-brand-textSecondary">${meta}</p>` : ""}
             ${row.address ? `<p class="mt-1 text-sm text-brand-textSecondary">${esc(row.address)}</p>` : ""}
             <p class="mt-1 text-xs text-brand-textSecondary">Dikirim <span class="font-plexmono">${fmtDate(row.created_at)}</span>${row.user_id ? ` · user <span class="font-plexmono">${esc(row.user_id.slice(0, 8))}</span>` : ""}</p>
@@ -507,7 +510,7 @@ export function adminQueuePage(rows: UnverifiedSubmission[]): string {
   const body = `
     <div class="flex items-center justify-between">
       <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Antrian kiriman (${rows.length})</h1>
-      <a href="/admin" class="text-sm text-brand-primary underline">Muat ulang</a>
+      <a href="/admin" class="back-link">Muat ulang</a>
     </div>
     <div id="bulk-bar" class="hidden mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tertiaryContainer bg-brand-tertiaryContainer px-4 py-3">
       <span id="bulk-count" class="text-sm font-medium text-brand-onTertiaryContainer"></span>
@@ -556,9 +559,9 @@ function adminDataRow(row: Workshop): string {
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-disp font-semibold text-brand-onSurface">${esc(row.name)}</h3>
+          <h2 class="font-disp text-xl font-semibold text-brand-onSurface">${esc(row.name)}</h2>
           ${row.source === "osm" ? badge("OSM", "bg-brand-primaryContainer text-brand-onPrimaryContainer") : badge("pengguna", "bg-brand-primary text-white")}
-          ${row.verified ? badge("terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer") : badge("belum", "bg-brand-ratingStarContainer text-brand-onRatingStarContainer")}
+          ${row.verified ? badge("terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer") : badge("belum", "bg-brand-ratingStarContainer text-brand-onSurface")}
         </div>
         ${meta ? `<p class="mt-1 text-sm text-brand-textSecondary">${meta}</p>` : ""}
         ${row.address ? `<p class="mt-1 text-sm text-brand-textSecondary">${esc(row.address)}</p>` : ""}
@@ -618,12 +621,12 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery): strin
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Semua data</h1>
-        <a href="/admin/data" class="text-sm text-brand-primary underline">Muat ulang</a>
+        <a href="/admin/data" class="back-link">Muat ulang</a>
       </div>
       <form hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" class="flex flex-wrap items-center gap-2">
         <input type="hidden" name="limit" value="${limit}" />
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari nama / alamat / kota…" aria-label="Cari nama, alamat, atau kota"
-          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm sm:w-64" />
         ${sel("verified", query.verified, [["", "Semua status"], ["false", "Belum terverifikasi"], ["true", "Terverifikasi"]], "Filter status")}
         ${sel("source", query.source, [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OSM"]], "Filter sumber")}
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Terapkan</button>
@@ -661,11 +664,11 @@ export function adminUsersPage(users: AdminUser[], total: number, query: { searc
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Pengguna (${total})</h1>
-        <a href="/admin/users" class="text-sm text-brand-primary underline">Muat ulang</a>
+        <a href="/admin/users" class="back-link">Muat ulang</a>
       </div>
       <form method="get" action="/admin/users" class="flex flex-wrap items-center gap-2">
         <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari email / telepon…" aria-label="Cari email atau telepon pengguna"
-          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer sm:w-64" />
+          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm sm:w-64" />
         <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Cari</button>
       </form>
       <div class="overflow-x-auto rounded-xl border border-brand-divider bg-white">
@@ -724,11 +727,11 @@ export function adminReviewsPage(
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Ulasan (${reviews.length} baris termuat)</h1>
-        <a href="/admin/reviews" class="text-sm text-brand-primary underline">Muat ulang</a>
+        <a href="/admin/reviews" class="back-link">Muat ulang</a>
       </div>
       <form method="get" action="/admin/reviews" class="flex flex-wrap items-center gap-2">
         <select name="rating" aria-label="Filter rating" onchange="this.form.submit()"
-          class="rounded-lg border border-brand-borderStrong px-2 py-1.5 text-base md:text-sm focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primaryContainer">
+          class="rounded-lg border border-brand-borderStrong px-2 py-1.5 text-base md:text-sm">
           <option value="">Semua rating</option>
           ${ratingOptions}
         </select>
