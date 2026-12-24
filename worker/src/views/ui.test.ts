@@ -8,7 +8,7 @@ import { homePage, loginPage, registerPage, submitPage, adminQueuePage, adminAll
 
 // UI1/UI2/UI3: the server contract stays real Hono HTML, not a mockup.
 describe("shared Basecoat rendering", () => {
-  it("uses the painted-sign accent with ink text, ink focus ring and the tyre logo", () => {
+  it("uses the painted-sign accent with ink text, blue focus ring and the tyre logo", () => {
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
     const css = readFileSync(new URL('../styles/input.css', import.meta.url), 'utf8');
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
@@ -19,7 +19,10 @@ describe("shared Basecoat rendering", () => {
     // the actual hex lives in tokens.json, checked below.
     expect(css).toMatch(/--primary:\s*var\(--color-brand-signal\);/i);
     expect(css).toMatch(/--primary-foreground:\s*var\(--color-brand-primary\);/i);
-    expect(css).toMatch(/--ring:\s*var\(--color-brand-primary\);/i);
+    expect(css).toMatch(/--ring:\s*var\(--color-focus\);/i);
+    // No control may hide the keyboard focus ring.
+    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+    expect(readFileSync(new URL('./pages.ts', import.meta.url), 'utf8')).not.toContain('outline-none');
     expect(tokensJson).toMatch(/"primary":\s*\{\s*"\$value":\s*"#17181A"/i);
     expect(tokensJson).toMatch(/"signal":\s*\{\s*"\$value":\s*"#FFC400"/i);
     expect(logo).toContain('fill="#FFC400"');

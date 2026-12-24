@@ -19,6 +19,8 @@ export default {
       // marked "derived" in docs/design/tokens.json (color.android-legacy), not invented
       // arbitrarily here.
       colors: tokens.colors,
+      // Utility classes on admin pages follow the same radius tokens as the components.
+      borderRadius: { DEFAULT: "var(--radius-sm)", md: "var(--radius-md)", lg: "var(--radius-lg)", xl: "var(--radius-lg)" },
     },
   },
   plugins: [],

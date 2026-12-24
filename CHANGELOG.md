@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Neo-brutalist styling on top of the tyre-sign look: square corners, 3px ink lines, hard shadows
+  only on things that can be pressed, and a white signboard holding the search; yellow is kept for the main action.
+- Accessibility: all text on the public pages is at least 7:1, keyboard focus is a blue ring, main
+  actions are 52-60px tall, call and route links name their workshop, map clusters and zoom buttons
+  are labelled in Indonesian, and there is a "skip the map" link.
+
+### Fixed
+- Admin filter fields hid the keyboard focus ring behind a near-invisible tint.
+- "Lihat di peta" popups no longer disappear when the map reloads, and fit narrow screens.
+
+### Changed
 - New look taken from roadside tyre-repair signs: ink and signal-yellow colors, the self-hosted
   Passion One display face, a tyre logo and tread edge, tyre map markers with clustering, and large
   call / route buttons. The home page now leads with "Cari di sekitar saya": the list sorts by

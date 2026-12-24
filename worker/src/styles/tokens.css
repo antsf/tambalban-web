@@ -3,17 +3,17 @@
  * See docs/design/design-system.md #7 (Token flow). */
 
 :root {
-  --color-bg-canvas: #F8F9FA;
+  --color-bg-canvas: #F1F1F1;
   --color-bg-surface: #FFFFFF;
-  --color-bg-subtle: #F3F4F5;
+  --color-bg-subtle: #E9E9E9;
   --color-bg-map: #E8F0EA;
-  --color-text-default: #191C1D;
-  --color-text-secondary: #454748;
-  --color-text-muted: #55565A;
+  --color-text-default: #17181A;
+  --color-text-secondary: #2B2D31;
+  --color-text-muted: #3B3D42;
   --color-text-disabled: #9AA0A6;
-  --color-border-default: #DADCE0;
+  --color-border-default: #17181A;
   --color-border-subtle: #EEF0F1;
-  --color-border-strong: #8A9096;
+  --color-border-strong: #17181A;
   --color-brand-primary: #17181A;
   --color-brand-signal: #FFC400;
   --color-brand-primary-hover: #34363B;
@@ -26,7 +26,7 @@
   --color-status-warning-bg: #FFF1D6;
   --color-status-warning-fg: #7A4A00;
   --color-status-warning-border: #F0C98A;
-  --color-status-danger: #B3261E;
+  --color-status-danger: #9F1D17;
   --color-status-danger-bg: #F9DEDC;
   --color-status-danger-fg: #641711;
   --color-status-info-bg: #DBEAFE;
@@ -35,9 +35,9 @@
   --color-map-marker: #17181A;
   --color-map-marker-old: #B45309;
   --color-map-cluster: #17181A;
-  --color-focus: #17181A;
-  --color-android-legacy-text-secondary: #757575;
-  --color-android-legacy-divider: #E0E0E0;
+  --color-focus: #1D4ED8;
+  --color-android-legacy-text-secondary: #3B3D42;
+  --color-android-legacy-divider: #17181A;
   --color-android-legacy-success: #4CAF50;
   --color-android-legacy-on-error-container: #410E0B;
   --color-android-legacy-rating-star: #FFB300;
@@ -105,9 +105,9 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-12: 48px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
   --radius-pill: 999px;
   --size-touch-min: 44px;
   --size-control: 44px;
@@ -117,6 +117,7 @@
   --size-content-max-admin: 1360px;
   --breakpoint-sm: 540px;
   --breakpoint-md: 960px;
+  --shadow-hard: 4px 4px 0px 0px #17181A;
   --shadow-overlay: 0px 8px 24px 0px #191C1D12;
   --shadow-drawer: -8px 0px 32px 0px #191C1D18;
   --duration-fast: 140ms;
