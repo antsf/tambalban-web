@@ -1,8 +1,8 @@
 // Admin screens for workshops: the review queue, the edit form and the data table.
 import { esc, layout, errorToast, successToast, checkbox, field } from "./layout";
-import { BOOST, button } from "./components";
+import { BOOST, button, storedPhoto } from "./components";
+export { storedPhoto };
 import { SERVICE_LABELS } from "./pages";
-import { SITE_URL, LEGACY_IMAGE_ORIGIN } from "../lib/site";
 import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
 import type { Workshop } from "../lib/supabase";
 
@@ -24,17 +24,6 @@ export function relativeTime(iso: string, now: Date): string {
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} jam lalu`;
   if (seconds < 30 * 86_400) return `${Math.floor(seconds / 86_400)} hari lalu`;
   return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
-}
-
-/** image_url comes from contributors: only photos in our own storage are shown or linked. */
-export function storedPhoto(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    const { protocol, origin } = new URL(url, SITE_URL);
-    return protocol === "https:" && (origin === SITE_URL || origin === LEGACY_IMAGE_ORIGIN) ? url : null;
-  } catch {
-    return null;
-  }
 }
 
 export function missingFields(w: Workshop): string[] {

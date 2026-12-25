@@ -6,6 +6,20 @@
   let leafletPromise;
   let pagination = null;
   let bulkController = null;
+  // The visitor's own position and what /daftar measures from: this page's memory only, never storage.
+  let here = null;
+  let listArea = null; // { at: [lat, lon], from? }; `from` names a searched place or city
+  let listMemory = null; // what was typed and toggled on /daftar
+  let listController = null;
+  let listSearch = null;
+  let listTimer = 0;
+  let listAttempt = 0;
+  const serverOrder = new WeakMap(); // a list's rows as the server sent them, before any sorting by distance
+  let listObserver = null;
+  let fromList = 0; // "Kembali ke 7 bengkel"
+  const seenLists = new WeakSet();
+  const seenDetails = new WeakSet();
+  const GEO = { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 };
   const byId = id => document.getElementById(id);
   const text = (id, value) => { const el = byId(id); if (el) el.textContent = value; };
   const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -29,6 +43,19 @@
     const h = Math.sin(rad(lat - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(lat)) * Math.sin(rad(lon - a[1]) / 2) ** 2;
     return 12742 * Math.asin(Math.sqrt(h));
   }
+  // The inside of a distance post: "90 m", "1,2 km".
+  function postInner(km) {
+    const near = km < 0.95;
+    const value = near ? String(Math.max(10, Math.round(km * 100) * 10)) : km.toLocaleString('id-ID', { maximumFractionDigits: km < 10 ? 1 : 0 });
+    return `<b>${value}</b><small>${near ? 'm' : 'km'}</small>`;
+  }
+  // "sampai 2,3 km": rounded up, so a list never claims to reach less far than it does.
+  function reach(km) {
+    if (km <= 0.9) return `${Math.max(1, Math.ceil(km * 10)) * 100} m`;
+    return `${(km < 10 ? Math.ceil(km * 10) / 10 : Math.ceil(km)).toLocaleString('id-ID')} km`;
+  }
+  // Already allowed, so reading the position shows no dialog. Otherwise it waits for a tap.
+  const whenGranted = run => navigator.permissions?.query({ name: 'geolocation' }).then(status => { if (status.state === 'granted') run(); }, () => {});
   // Straight-line order once the driver shares a location; otherwise rows a driver can act on come first.
   function arrange(rows, origin) {
     const score = row => origin
@@ -57,10 +84,7 @@
   }
   function distancePost(row, origin) {
     if (!origin || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
-    const km = kmBetween(origin, row.lat, row.lon);
-    const near = km < 0.95;
-    const value = near ? String(Math.max(10, Math.round(km * 100) * 10)) : km.toLocaleString('id-ID', { maximumFractionDigits: km < 10 ? 1 : 0 });
-    return `<span class="patok"><b>${value}</b><small>${near ? 'm' : 'km'}</small></span>`;
+    return `<span class="patok">${postInner(kmBetween(origin, row.lat, row.lon))}</span>`;
   }
   // The chosen row shows the yellow Rute and Detail; the others a quiet Rute (CSS).
   function resultRow(row, origin) {
@@ -72,6 +96,13 @@
     const target = byId('toast');
     if (target) target.innerHTML = `<div class="alert notice-${error ? 'error' : 'success'}" role="${error ? 'alert' : 'status'}"><p>${escape(message)}</p></div>`;
   }
+  // The confirmation leaves by itself; the failure stays, it says what to do instead.
+  function copyAddress(address) {
+    navigator.clipboard.writeText(address).then(() => {
+      toast('Alamat disalin.');
+      const shown = byId('toast')?.firstElementChild; setTimeout(() => shown?.remove(), 4000);
+    }, () => toast('Alamat tidak bisa disalin. Pilih teksnya, lalu salin.', true));
+  }
   function alive(state) { return !state.disposed && state.container.isConnected && maps.get(state.container) === state; }
   function discovery() { return Array.from(maps.values()).find(state => state.kind === 'discovery'); }
   function picker() { return Array.from(maps.values()).find(state => state.kind === 'picker'); }
@@ -81,7 +112,7 @@
   function resize(state) {
     if (!alive(state)) return;
     state.resizing = true;
-    state.map.invalidateSize({ pan: false }); // fires moveend synchronously
+    state.map.invalidateSize({ pan: state.kind === 'detail' }); // fires moveend synchronously
     state.resizing = false;
   }
   // The chosen marker leaves its cluster, so it is always visible and stands out.
@@ -128,8 +159,8 @@
     }
     return `${count} bengkel ${near ? 'di dekatmu' : 'di area peta'}`;
   }
-  function addMe(state) {
-    if (window.L.divIcon) state.me = window.L.marker(state.origin, { title: 'Lokasi Anda', alt: 'Lokasi Anda', interactive: false, zIndexOffset: 2000, ...marker('user-dot', 18) }).addTo(state.map);
+  function addMe(state, at = state.origin) {
+    if (window.L.divIcon) state.me = window.L.marker(at, { title: 'Lokasi Anda', alt: 'Lokasi Anda', interactive: false, keyboard: false, zIndexOffset: 2000, ...marker('user-dot', 18) }).addTo(state.map);
   }
   // Centre on the driver (place = null) or on a searched place; distances are measured from there.
   function showArea(state, at, place, zoom) {
@@ -229,19 +260,30 @@
     const status = byId('location-status'); if (status) status.innerHTML = message; // authored strings only
     const button = byId('where-retry'); if (button) button.hidden = !retry;
     text('where-retry-label', retry);
+    // On the list, the retry link replaces the big button, which may no longer work.
+    const cta = document.querySelector('#daftar .locate-cta'); if (cta) cta.hidden = true;
   }
+  // Typing, a city, an address search or the position: each is a new choice of what the list shows,
+  // so whatever is still pending for an earlier one is dropped, along with its "Mencari…" line.
+  function listIntent() {
+    listSearch?.abort();
+    text('location-status', ''); text('suggest-note', '');
+    return ++listAttempt;
+  }
+  // Used by the map screen, the location picker and the list, which has no map to centre.
   function locate() {
     const state = discovery() || picker();
+    const list = state ? null : byId('daftar');
     const picking = state?.kind === 'picker';
     const status = picking ? 'geocode-msg' : 'location-status';
-    if (!state) { text(status, 'Peta belum siap. Coba lagi setelah peta dimuat.'); return; }
+    if (!state && !list) { text(status, 'Peta belum siap. Coba lagi setelah peta dimuat.'); return; }
     if (!navigator.geolocation) {
       if (picking) text(status, 'Lokasi tidak tersedia di peramban ini. Cari atau geser peta.');
       else askWhere('<strong>Lokasi tidak tersedia di peramban ini.</strong> Cari nama kota atau jalan.');
       return;
     }
-    const attempt = ++state.locationAttempt;
-    const current = () => alive(state) && attempt === state.locationAttempt;
+    const attempt = state ? ++state.locationAttempt : listIntent();
+    const current = () => state ? alive(state) && attempt === state.locationAttempt : list.isConnected && attempt === listAttempt;
     text(status, 'Mencari lokasi Anda…');
     navigator.geolocation.getCurrentPosition(position => {
       if (!current()) return;
@@ -251,7 +293,15 @@
         else askWhere('<strong>Lokasi Anda di luar Indonesia.</strong> Cari nama kota atau jalan.');
         return;
       }
+      here = [lat, lon]; listArea = null;
       if (picking) { setPin(state, lat, lon); text(status, 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.'); return; }
+      if (list) {
+        listArea = { at: here };
+        text(status, '');
+        const retry = byId('where-retry'); if (retry) retry.hidden = true;
+        refreshList();
+        return;
+      }
       showArea(state, [lat, lon], null, 15);
       addMe(state);
     }, async error => {
@@ -264,7 +314,156 @@
       if (error.code !== 1 || permission === 'granted') askWhere('<strong>Lokasi tidak ditemukan.</strong> Cari nama kota atau jalan.', 'Coba cari lokasi lagi');
       else if (permission === 'prompt') askWhere('<strong>Lokasi tidak bisa dipakai.</strong> Cari nama kota atau jalan.', 'Izinkan lokasi');
       else askWhere('<strong>Lokasi diblokir di peramban.</strong> Buka pengaturan situs, izinkan Lokasi, lalu muat ulang.');
-    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+    }, GEO);
+  }
+  // ---------- /daftar ----------
+  const chips = () => Array.from(document.querySelectorAll('#daftar [data-filter]'));
+  const pressed = () => chips().filter(chip => chip.getAttribute('aria-pressed') === 'true').map(chip => chip.dataset.filter);
+  // Distances come from the exact position, which never leaves this page.
+  function showList() {
+    const root = byId('daftar'); const list = root?.querySelector('.daftar-list');
+    if (!list) return;
+    const rows = Array.from(list.querySelectorAll('li[data-lat]'));
+    let summary = list.dataset.summary;
+    if (!serverOrder.has(list)) serverOrder.set(list, rows);
+    // A list restored from history may have nothing to measure from: no empty posts then.
+    for (const row of rows) { const post = row.querySelector('.patok'); if (post) post.hidden = !listArea; }
+    if (listArea && list.dataset.near !== undefined && rows.length) {
+      const sorted = rows.map(row => [kmBetween(listArea.at, Number(row.dataset.lat), Number(row.dataset.lon)), row]).sort((a, b) => a[0] - b[0]);
+      for (const [km, row] of sorted) { row.querySelector('.patok').innerHTML = postInner(km); row.parentElement.append(row); }
+      const far = reach(sorted[sorted.length - 1][0]); const from = listArea.from ? ` dari ${listArea.from}` : '';
+      summary = list.dataset.more === undefined ? `${rows.length} bengkel dalam ${far}${from}, dari yang terdekat.` : `${rows.length} bengkel terdekat${from}, sampai ${far}.`;
+    }
+    text('daftar-summary', summary);
+    const nearMe = byId('near-me'); if (nearMe) nearMe.hidden = !listArea?.from;
+    const filters = root.querySelector('.daftar-filters'); if (filters) filters.hidden = !rows.length && !pressed().length;
+  }
+  // For the history snapshot, which goes to localStorage: the server's order and wording, nothing measured here.
+  function unmeasureList() {
+    const list = byId('daftar')?.querySelector('.daftar-list');
+    if (!list) return;
+    for (const row of serverOrder.get(list) || []) row.parentElement.append(row);
+    text('daftar-summary', list.dataset.summary);
+  }
+  // "+ Tambah" steps aside while the list's own row asks the same; a stuck search field gets its line.
+  function watchList() {
+    listObserver?.disconnect(); listObserver = null;
+    const root = byId('daftar'); const fab = root?.querySelector('.fab');
+    if (!fab) return;
+    fab.hidden = false;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const end = root.querySelector('.daftar-end'); const search = byId('daftar-search');
+    listObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === end) fab.hidden = entry.isIntersecting;
+        else search?.classList.toggle('is-stuck', !entry.isIntersecting);
+      }
+    }, { rootMargin: '0px 0px -72px 0px' }); // the phone tabs cover the bottom
+    for (const target of [root.querySelector('.daftar-mark'), end]) if (target) listObserver.observe(target);
+  }
+  // Typing, filters and location replace only the rows: the address and history stay as they were.
+  async function refreshList() {
+    const results = byId('daftar-results');
+    if (!results) return;
+    clearTimeout(listTimer); listController?.abort();
+    const controller = listController = new AbortController();
+    const q = byId('daftar-q')?.value.trim() || ''; const filters = pressed();
+    listMemory = { q, filters };
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (filters.length) params.set('saring', filters.join(','));
+    // About 100 m: the exact position stays in this page (spec 7).
+    if (listArea) params.set('dekat', listArea.at.map(value => value.toFixed(3)).join(','));
+    const retry = byId('list-retry'); if (retry) retry.hidden = true;
+    results.setAttribute('aria-busy', 'true');
+    if (!results.querySelector('li')) text('daftar-summary', 'Memuat bengkel…');
+    try {
+      const response = await fetch('/daftar/hasil?' + params, { signal: controller.signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const html = await response.text();
+      if (controller !== listController || !results.isConnected) return;
+      results.innerHTML = html; // authored and escaped by the server
+      window.htmx?.process(results);
+      showList(); watchList();
+    } catch (error) {
+      if (controller !== listController || !results.isConnected || error.name === 'AbortError') return;
+      text('daftar-summary', 'Daftar tidak bisa dimuat. Periksa koneksi, lalu coba lagi.');
+      if (retry) retry.hidden = false;
+    } finally {
+      if (controller === listController) results.removeAttribute('aria-busy');
+    }
+  }
+  function initList() {
+    const root = byId('daftar');
+    if (!root) return;
+    const first = !seenLists.has(root);
+    // Located elsewhere (the map) since this list was filled: its rows are for another area.
+    const moved = first && !listArea && !!here;
+    if (moved) listArea = { at: here };
+    showList();
+    watchList(); // again even for a list already seen: a history snapshot disconnects the observer
+    if (!first) return;
+    seenLists.add(root);
+    const input = byId('daftar-q');
+    // A signed-in page is not kept in history, so Back brings it empty: put the search and filters back.
+    const restore = !!listMemory && !!input && !input.value && !pressed().length && !!(listMemory.q || listMemory.filters.length);
+    if (restore) {
+      input.value = listMemory.q;
+      for (const chip of chips()) chip.setAttribute('aria-pressed', String(listMemory.filters.includes(chip.dataset.filter)));
+    }
+    if (restore || moved || (listArea && root.querySelector('.daftar-list')?.dataset.near === undefined)) refreshList();
+    if (!listArea) whenGranted(() => { if (root.isConnected) locate(); });
+  }
+  // ---------- workshop page ----------
+  // The visitor's dot on the detail map, with both in view when they are close.
+  function showMe(state) {
+    if (!here || state.me || !window.L.divIcon) return;
+    addMe(state, here);
+    const at = [Number(state.container.dataset.lat), Number(state.container.dataset.lon)];
+    if (kmBetween(here, ...at) < 2) state.map.fitBounds([at, here], { padding: [48, 48], maxZoom: 17, animate: false });
+  }
+  function showDistance(page) {
+    const post = page.querySelector('.detail-post');
+    if (!post) return;
+    post.innerHTML = postInner(kmBetween(here, Number(page.dataset.lat), Number(page.dataset.lon)));
+    post.hidden = false;
+    const straight = page.querySelector('.detail-straight'); if (straight) straight.hidden = false;
+    for (const state of maps.values()) if (state.kind === 'detail') showMe(state);
+  }
+  // Distance only when the position is already known, or the browser already allows reading it.
+  function initDetail() {
+    const page = document.querySelector('.detail-page[data-lat]');
+    if (!page) return;
+    if (here) showDistance(page);
+    if (seenDetails.has(page)) return;
+    seenDetails.add(page);
+    // Only a browser that can copy gets the button (that needs HTTPS).
+    const copy = page.querySelector('[data-action="copy-address"]'); if (copy && navigator.clipboard) copy.hidden = false;
+    // Kept on the page itself, so the count survives Back and Forward and no other page inherits it.
+    if (fromList) { page.dataset.fromList = fromList; fromList = 0; }
+    const back = page.querySelector('.page-back span');
+    if (back && page.dataset.fromList) back.textContent = `Kembali ke ${page.dataset.fromList} bengkel`;
+    if (!here) whenGranted(() => navigator.geolocation?.getCurrentPosition(position => {
+      const { latitude: lat, longitude: lon } = position.coords;
+      if (!page.isConnected || !inIndonesia(lat, lon)) return;
+      here = [lat, lon]; showDistance(page);
+    }, () => {}, GEO));
+  }
+  // The desktop map has room for the other workshops around, each opening its own page.
+  async function showNeighbours(state) {
+    const lat = Number(state.container.dataset.lat); const lon = Number(state.container.dataset.lon); const d = 0.02;
+    const params = new URLSearchParams({ minLat: (lat - d).toFixed(4), maxLat: (lat + d).toFixed(4), minLng: (lon - d).toFixed(4), maxLng: (lon + d).toFixed(4) });
+    try {
+      const response = await fetch('/api/workshops?' + params);
+      const rows = response.ok ? await response.json() : [];
+      if (!alive(state)) return;
+      const layer = markerLayer(state.map);
+      for (const row of rows) {
+        if (!hasPoint(row) || row.id === state.container.dataset.id) continue;
+        window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 32) })
+          .on('click', () => window.location.assign(detailPath(row))).addTo(layer);
+      }
+    } catch (_) { /* the workshop's own marker is enough */ }
   }
   // Search as you type, over every published workshop fetched once.
   // shortcut: filtering in the browser suits hundreds of rows (441, 32 KB gzipped, on 2026-12-25) and the API caps at 1000; search on the server before the data gets near that.
@@ -327,13 +526,18 @@
     input.value = ''; suggest(); setSearching(false); input.blur?.();
     byId('discovery-panel')?.focus({ preventScroll: true });
   }
+  // The map centres on what it finds; the list measures from there.
   async function searchPlace() {
-    const state = discovery(); const query = byId('q')?.value.trim() || '';
-    if (!state) return;
+    const state = discovery();
+    const list = state ? null : byId('daftar');
+    if (!state && !list) return;
+    const query = byId(state ? 'q' : 'daftar-q')?.value.trim() || '';
     if (query.length < 3) { text('suggest-note', 'Ketik minimal 3 huruf untuk mencari alamat.'); return; }
-    state.geocodeController?.abort();
-    const controller = new AbortController(); state.geocodeController = controller;
-    const current = () => alive(state) && state.geocodeController === controller;
+    const controller = new AbortController();
+    const attempt = state ? 0 : listIntent();
+    state?.geocodeController?.abort();
+    if (state) state.geocodeController = controller; else listSearch = controller;
+    const current = () => state ? alive(state) && state.geocodeController === controller : list.isConnected && attempt === listAttempt;
     text('suggest-note', 'Mencari alamat…');
     try {
       const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
@@ -342,8 +546,12 @@
       const [row] = await response.json();
       if (!current()) return;
       if (!row || !inIndonesia(row.lat, row.lon)) { text('suggest-note', 'Alamat tidak ditemukan. Coba nama jalan atau kota yang lebih spesifik.'); return; }
-      closeSearch();
-      showArea(state, [row.lat, row.lon], { label: query, from: query }, 14);
+      if (state) { closeSearch(); showArea(state, [row.lat, row.lon], { label: query, from: query }, 14); return; }
+      const input = byId('daftar-q'); if (input) input.value = '';
+      const clear = byId('daftar-clear'); if (clear) clear.hidden = true;
+      listArea = { at: [row.lat, row.lon], from: query };
+      text('location-status', '');
+      refreshList();
     } catch (error) {
       if (current() && error.name !== 'AbortError') text('suggest-note', 'Gagal mencari alamat. Periksa koneksi lalu coba lagi.');
     }
@@ -357,7 +565,7 @@
   }
   // Idle field only: not while focused, filled in, or with reduced motion. aria-label stays the name.
   function startHints() {
-    const input = byId('q');
+    const input = byId('q') || byId('daftar-q');
     if (!input || input === hintInput) return;
     stopHints();
     if (input.value || document.activeElement === input || reducedMotion()) return;
@@ -365,7 +573,7 @@
     let word = 0, length = 0;
     const step = () => {
       if (input !== hintInput || !input.isConnected) return;
-      input.placeholder = HINTS[word].slice(0, ++length);
+      input.placeholder = 'Cari ' + HINTS[word].slice(0, ++length); // reads as a hint, not as typed text
       const done = length === HINTS[word].length;
       if (done) { word = (word + 1) % HINTS.length; length = 0; }
       hintTimer = setTimeout(step, done ? HINT_PAUSE_MS : HINT_CHAR_MS);
@@ -439,14 +647,16 @@
     // History may contain a serialized Leaflet id/class but never a live instance.
     container.replaceChildren(); container.classList.remove('leaflet-container');
     const kind = container.dataset.map;
+    // A phone's detail map is a picture to glance at: dragging it would swallow the page scroll.
+    const preview = kind === 'detail' && phone();
     // Admin maps carry the workshop's position in data-lat / data-lon.
     const at = container.dataset.lat !== undefined ? [Number(container.dataset.lat), Number(container.dataset.lon)] : null;
     let view = at ? [...at, 17] : kind === 'picker' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
-    try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
+    if (kind !== 'detail') try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
     const zoomButtons = window.L.control?.zoom;
-    const map = window.L.map(container, { zoomControl: !zoomButtons, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
+    const map = window.L.map(container, { zoomControl: !zoomButtons && !preview, dragging: !preview, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
     // Bottom corner: within thumb reach and clear of the search field over the map.
-    if (zoomButtons) zoomButtons({ position: 'bottomleft', zoomInTitle: 'Perbesar peta', zoomOutTitle: 'Perkecil peta' }).addTo(map);
+    if (zoomButtons && !preview) zoomButtons({ position: 'bottomleft', zoomInTitle: 'Perbesar peta', zoomOutTitle: 'Perkecil peta' }).addTo(map);
     const state = { container, map, kind, markers: new Map(), sequence: 0, locationAttempt: 0, disposed: false, selected: container.dataset.selectedWorkshop || null };
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
@@ -459,6 +669,11 @@
     }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
     else if (kind === 'review') window.L.marker(at, { interactive: false, keyboard: false, ...marker('ban-pin', 40) }).addTo(map);
+    else if (kind === 'detail') {
+      window.L.marker(at, { interactive: false, keyboard: false, zIndexOffset: 1000, ...marker('ban-marker is-selected', 40) }).addTo(map);
+      showMe(state);
+      if (!phone()) showNeighbours(state);
+    }
     const { nearName, nearLat, nearLon } = container.dataset;
     if (nearLat !== undefined) {
       window.L.marker([Number(nearLat), Number(nearLon)], { interactive: false, keyboard: false, ...marker('ban-marker', 32) })
@@ -481,8 +696,9 @@
     if (state.disposed) return;
     if (state.kind === 'discovery') lastArea = state.origin ? { origin: state.origin, place: state.place, selected: state.selected } : null;
     // Save only data, never Leaflet-managed DOM or JS instance ids in HTMX history.
-    // Rounded to about 100 m: HTMX keeps this HTML in localStorage.
-    if (state.map.getCenter) { const center = state.map.getCenter(); state.container.dataset.mapView = JSON.stringify([Math.round(center.lat * 1000) / 1000, Math.round(center.lng * 1000) / 1000, state.map.getZoom()]); }
+    // Rounded to about 100 m: HTMX keeps this HTML in localStorage. The detail map may be
+    // centred between the visitor and the workshop, and needs no saved view anyway.
+    if (state.map.getCenter && state.kind !== 'detail') { const center = state.map.getCenter(); state.container.dataset.mapView = JSON.stringify([Math.round(center.lat * 1000) / 1000, Math.round(center.lng * 1000) / 1000, state.map.getZoom()]); }
     state.container.dataset.selectedWorkshop = state.selected || '';
     state.disposed = true; state.sequence++; state.locationAttempt++;
     clearTimeout(state.timer); state.controller?.abort(); state.geocodeController?.abort(); state.uploadController?.abort();
@@ -532,6 +748,8 @@
       text('pick-note', 'Peta gagal dimuat. Isi koordinat manual atau muat ulang halaman.'); busy(false);
     });
     startHints();
+    initList();
+    initDetail();
     const list = byId('data-list');
     if (list && pagination?.list !== list) {
       pagination?.controller?.abort();
@@ -543,7 +761,10 @@
     for (const [form, controller] of uploads) if (!target || target === form || target.contains?.(form)) { controller.abort(); uploads.delete(form); }
     for (const state of Array.from(maps.values())) if (!target || target === state.container || target.contains?.(state.container)) destroy(state);
     if (!target || target.id === 'page-shell' || target.id === 'data-wrap') { pagination?.controller?.abort(); pagination = null; }
-    if (!target || target.id === 'page-shell') { bulkController?.abort(); bulkController = null; }
+    if (!target || target.id === 'page-shell') {
+      bulkController?.abort(); bulkController = null;
+      clearTimeout(listTimer); listController?.abort(); listSearch?.abort(); listObserver?.disconnect(); listObserver = null;
+    }
   }
   function selectedIds() { return Array.from(document.querySelectorAll('.q-cb:checked')).map(box => box.dataset.id); }
   function updateBulkBar() {
@@ -605,6 +826,10 @@
     if (event.target.id === 'q' && phone()) setSearching(true);
     // Close before navigation so an outgoing modal never leaves a stale top layer.
     const navigation = event.target.closest?.('dialog a'); if (navigation) navigation.closest('dialog')?.close();
+    const link = event.target.closest?.('a[href^="/workshops/"]');
+    if (link) fromList = link.closest('#results-list, .daftar-rows')?.querySelectorAll('li').length || 0;
+    const chip = event.target.closest?.('[data-filter]');
+    if (chip) { event.preventDefault(); chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true')); refreshList(); return; }
     // Tapping a row (not its links) chooses that workshop on the map.
     const row = event.target.closest?.('.result-row');
     if (row && !event.target.closest('a, button')) { selectWorkshop(row.dataset.workshopId); return; }
@@ -614,35 +839,56 @@
     else if (action === 'locate') { if (button.closest?.('#suggest')) closeSearch(); locate(); }
     else if (action === 'search-open') openSearch();
     else if (action === 'search-close') closeSearch();
-    else if (action === 'search-clear') { const input = byId('q'); if (input) { input.value = ''; suggest(); input.focus(); } }
+    else if (action === 'search-clear') {
+      const input = byId('q') || byId('daftar-q');
+      if (!input) return;
+      input.value = '';
+      if (input.id === 'q') suggest(); else { button.hidden = true; listIntent(); refreshList(); }
+      input.focus();
+    }
+    else if (action === 'list-retry') { event.preventDefault(); refreshList(); }
     else if (action === 'search-place') searchPlace();
     else if (action === 'city') {
       const state = discovery(); const { city, lat, lon } = button.dataset;
-      if (state) showArea(state, [Number(lat), Number(lon)], { label: city, from: 'pusat ' + city }, 12);
+      const at = [Number(lat), Number(lon)]; const from = 'pusat ' + city;
+      if (state) showArea(state, at, { label: city, from }, 12);
+      else if (byId('daftar')) { listIntent(); listArea = { at, from }; refreshList(); }
     }
     else if (action === 'geocode') geocode();
+    else if (action === 'copy-address') copyAddress(button.dataset.address);
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }
     else if (action === 'load-more') loadMore();
     else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); button.textContent = visible ? 'Sembunyikan password' : 'Tampilkan password'; } }
   });
-  // "Kembali" steps back when the previous page is ours; otherwise its own link runs. Capture phase: before htmx.
+  // "Kembali" steps back when the previous page is ours: the browser says so, or (without the Navigation API)
+  // this page was opened from a list. Otherwise its own link runs. Capture phase: before htmx.
   document.addEventListener('click', event => {
     const back = event.target.closest?.('a[data-action="back"]');
-    if (!back || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || !window.navigation?.canGoBack) return;
+    if (!back || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (!(window.navigation ? window.navigation.canGoBack : back.closest('[data-from-list]'))) return;
     event.preventDefault(); event.stopPropagation(); window.history.back();
   }, true);
   if (navigator.serviceWorker) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   document.addEventListener('submit', event => {
+    if (event.target.id === 'daftar-search') { event.preventDefault(); listIntent(); refreshList(); if (phone()) byId('daftar-q')?.blur?.(); return; }
     if (event.target.id !== 'discovery-search') return;
     event.preventDefault(); suggest();
     if (phone()) byId('q')?.blur?.(); // hide the keyboard, keep the results
   });
-  document.addEventListener('input', event => { if (event.target.id === 'q') { stopHints(); if (phone()) setSearching(true); suggest(); } });
+  const isSearch = id => id === 'q' || id === 'daftar-q';
+  document.addEventListener('input', event => {
+    if (event.target.id === 'q') { stopHints(); if (phone()) setSearching(true); suggest(); }
+    if (event.target.id !== 'daftar-q') return;
+    stopHints();
+    const clear = byId('daftar-clear'); if (clear) clear.hidden = !event.target.value;
+    // The list is the result: refresh it once typing pauses.
+    listIntent(); listController?.abort(); clearTimeout(listTimer); listTimer = setTimeout(refreshList, 300);
+  });
   // Not on focus alone: tabbing past the field must not make the rest of the page inert.
-  document.addEventListener('focusin', event => { if (event.target.id === 'q') stopHints(); });
-  document.addEventListener('focusout', event => { if (event.target.id === 'q') startHints(); });
+  document.addEventListener('focusin', event => { if (isSearch(event.target.id)) stopHints(); });
+  document.addEventListener('focusout', event => { if (isSearch(event.target.id)) startHints(); });
   document.addEventListener('change', event => {
     if (['lat', 'lon'].includes(event.target.id)) syncPin();
     if (event.target.id === 'photo') uploadPhoto(event.target);
@@ -712,6 +958,10 @@
   // Publish and unpublish replace a whole table row: put focus back on it.
   document.addEventListener('htmx:oobAfterSwap', event => { event.target.closest?.('tr[data-id]')?.querySelector('.data-actions a, .data-actions button')?.focus(); });
   document.addEventListener('htmx:beforeHistorySave', () => {
+    // The snapshot goes to localStorage: no distances measured from the visitor in it (spec 7).
+    for (const post of document.querySelectorAll('.patok')) post.replaceChildren();
+    unmeasureList();
+    for (const element of document.querySelectorAll('.detail-post, .detail-straight')) element.hidden = true;
     // Serialize clean map containers, then restore live DOM if no swap follows.
     for (const field of document.querySelectorAll('input, textarea, select')) {
       if (field.type === 'password' || field.type === 'file' || /password|token|secret|csrf|authorization/i.test(field.name || '') || /password/i.test(field.autocomplete || '')) continue;

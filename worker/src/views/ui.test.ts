@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
 import { runInNewContext } from "node:vm";
 import { layout, field, checkbox, errorToast } from "./layout";
-import { daftarPage, homePage, loginPage, offlinePage, profilPage, registerPage, submitPage, workshopDetailPage } from "./pages";
+import { daftarPage, daftarResults, homePage, loginPage, offlinePage, profilPage, registerPage, submitPage, workshopDetailPage } from "./pages";
 import { adminQueuePage, adminAllDataPage, adminEditPage, missingFields, relativeTime, storedPhoto } from "./admin";
 import type { ReviewItem } from "../lib/moderation";
 
@@ -139,7 +139,9 @@ describe("shared Basecoat rendering", () => {
   it("opens locations in Google Maps and keeps hand-styled controls at 16px on phones", () => {
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
     const pages = ['./pages.ts', './admin.ts'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('');
-    expect(pages.match(/google\.com\/maps\/search\/\?api=1&query=/g)).toHaveLength(2);
+    // Visitors get directions; the admin looks a spot up.
+    expect(pages.match(/google\.com\/maps\/dir\/\?api=1&destination=/g)).toHaveLength(1);
+    expect(pages.match(/google\.com\/maps\/search\/\?api=1&query=/g)).toHaveLength(1);
     expect(pages).not.toContain('openstreetmap.org/?mlat');
     expect(pages).not.toMatch(/ text-sm focus:border-brand-primary/);
   });
@@ -224,7 +226,7 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
   const listeners = new Map<string, Array<(event: any) => void>>();
   const nodes = new Map<string, any>();
   const state = { created: 0, removed: 0, resized: 0, basecoat: [] as unknown[], requests: [] as any[], move: () => {}, center: [] as number[] };
-  const node = (id: string) => ({ id, dataset: {} as Record<string, string>, isConnected: true, children: [], value: '', textContent: '', hidden: false,
+  const node = (id: string): any => ({ id, dataset: {} as Record<string, string>, isConnected: true, children: [], value: '', textContent: '', hidden: false,
     classList: ((names: Set<string>) => ({ toggle(name: string, on?: boolean) { if (on ?? !names.has(name)) names.add(name); else names.delete(name); }, add(name: string) { names.add(name); }, remove(name: string) { names.delete(name); }, contains(name: string) { return names.has(name); } }))(new Set()), setAttribute() {}, removeAttribute() {}, replaceChildren() { this.children = []; },
     querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}, removeEventListener() {},
     contains(other: any) { return other === this; }, append() {}, matches() { return false; }, getBoundingClientRect() { return { width: 800, height: 500 }; },
@@ -262,7 +264,7 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
     setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: window.requestAnimationFrame,
     ResizeObserver: class { observe() {} disconnect() {} },
   });
-  return { state, nodes, maps, formFields, forms, groups, window, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body }); } };
+  return { state, nodes, maps, formFields, forms, groups, window, node, event(name: string, detail: any, extra: object = {}) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body, preventDefault() {}, stopPropagation() {}, ...extra }); } };
 }
 
 describe("swap/history/Leaflet lifecycle", () => {
@@ -551,11 +553,11 @@ describe("map screen", () => {
       const h = clientHarness({ reducedMotion: false });
       const q = h.nodes.get("q");
       vi.advanceTimersByTime(1600);
-      expect(q.placeholder).toBe("T");
+      expect(q.placeholder).toBe("Cari T");
       vi.advanceTimersByTime(80 * 19);
-      expect(q.placeholder).toBe("Tambal Ban Patanjung");
+      expect(q.placeholder).toBe("Cari Tambal Ban Patanjung");
       vi.advanceTimersByTime(1600);
-      expect(q.placeholder).toBe("J");
+      expect(q.placeholder).toBe("Cari J");
       h.event("focusin", { elt: q });
       vi.advanceTimersByTime(10_000);
       expect(q.placeholder).toBe("Nama, alamat, atau kota");
@@ -570,7 +572,7 @@ describe("installable web frame", () => {
   const user = { email: "warga@example.test", full_name: null, username: null };
 
   it("gives phones three tabs inside the swapped shell, with the current one marked", () => {
-    for (const [html, current] of [[homePage(), "/"], [daftarPage("", [], { email: null, admin: false }), "/daftar"], [profilPage(user, false), "/profil"]] as const) {
+    for (const [html, current] of [[homePage(), "/"], [daftarPage({}, null, { email: null, admin: false }), "/daftar"], [profilPage(user, false), "/profil"]] as const) {
       const nav = tabs(html);
       expect(nav).toContain('aria-label="Navigasi utama"');
       expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/", "/daftar", "/profil"]);
@@ -603,19 +605,6 @@ describe("installable web frame", () => {
     expect(header(admin)).toContain(">Admin</a>");
     expect(admin).toContain(">Halaman admin</a>");
   });
-  it("lists search results with escaped text and an honest empty, failed or idle state", () => {
-    const session = { email: null, admin: false };
-    const hostile = { ...workshop, name: "<img src=x>", address: null, city: null };
-    const found = daftarPage('"><b>', [hostile], session, { more: true });
-    expect(found).toContain("&lt;img src=x&gt;");
-    expect(found).not.toContain("<img src=x>");
-    expect(found).toContain('value="&quot;&gt;&lt;b&gt;"');
-    expect(found).toContain("Menampilkan 1 pertama");
-    expect(found).not.toContain("Belum ada data");
-    expect(daftarPage("zzz", [], session)).toContain("Belum tercatat");
-    expect(daftarPage("zzz", [], session, { failed: true })).toContain('role="alert"');
-    expect(daftarPage("", [], session)).toContain("Cari kota atau nama bengkel");
-  });
   it("shows the account, the app link and Keluar on Profil", () => {
     const html = profilPage({ email: "warga@example.test", full_name: "<Budi>", username: null }, false);
     expect(html).toContain("&lt;Budi&gt;");
@@ -632,5 +621,286 @@ describe("installable web frame", () => {
     expect(loginPage(undefined, undefined, "/profil")).toContain('name="next" value="/profil"');
     expect(loginPage(undefined, undefined, "/profil")).toContain('href="/register?next=/profil"');
     expect(loginPage()).not.toContain('name="next"');
+  });
+});
+
+describe("list page", () => {
+  const session = { email: null, admin: false };
+  const base = { ...submission, verified: true, image_url: null };
+
+  it("renders rows that say only what is known, with no empty photo box", () => {
+    const bare = { ...base, name: "<img src=x>", address: null, city: null };
+    const photo = { ...base, image_url: "/images/workshops/a.webp" };
+    const foreign = { ...base, image_url: "https://evil.example/x.jpg" };
+    const html = daftarPage({ q: '"><b>' }, { rows: [bare, photo, foreign], more: true }, session);
+    expect(html).toContain("&lt;img src=x&gt;");
+    expect(html).not.toContain("<img src=x>");
+    expect(html).toContain('value="&quot;&gt;&lt;b&gt;"');
+    expect(html).toContain("Menampilkan 3 pertama");
+    expect(html).not.toContain("Belum ada data");
+    expect(html.match(/<img src="\/images\/workshops\/a\.webp" alt="" width="80" height="72" loading="lazy"/g)).toHaveLength(1);
+    expect(html).not.toContain("evil.example");
+    expect(html).toContain("sebagai alamat atau kota");
+    expect(html).toContain('<a class="fab" href="/submit" aria-label="Tambah bengkel"');
+    expect(html).toContain("Ada yang belum tercatat?");
+    expect(html).not.toContain('class="patok"'); // no point was given
+  });
+  it("leaves the distance for the browser to measure when it has a point", () => {
+    const html = daftarResults({ near: [-6.244, 106.799] }, { rows: [base], more: false });
+    expect(html).toContain("data-near");
+    expect(html).not.toContain("data-more");
+    expect(html).toContain('<li data-lat="-6.25" data-lon="106.79">');
+    expect(html).toContain('<span class="patok"></span>');
+    expect(html).toContain("Jarak garis lurus.");
+  });
+  it("asks for a place or a position before listing anything, with one yellow button", () => {
+    const html = daftarPage({}, null, session);
+    expect(html).toContain("Cari kota atau nama bengkel, atau aktifkan lokasi");
+    expect(html.match(/data-variant="primary"/g)).toHaveLength(1);
+    expect(html).toContain('data-city="Surabaya"');
+    expect(html).toMatch(/<form class="daftar-filters"[^>]* hidden>/);
+    expect(html).not.toContain("<li data-lat");
+  });
+  it("marks the filters that are on and lets each be switched without JavaScript", () => {
+    const html = daftarPage({ q: "ban", phone: true }, { rows: [], more: false }, session);
+    expect(html).toContain('value="" aria-pressed="true" data-filter="telepon"');
+    expect(html).toContain('value="telepon,jam" aria-pressed="false" data-filter="jam"');
+    expect(html).toContain("Matikan filter");
+    expect(html).not.toMatch(/<form class="daftar-filters"[^>]* hidden>/);
+  });
+  it("says so and offers a reload when the database fails, and prefills a name that was not found", () => {
+    const html = daftarPage({ q: "zzz" }, "failed", session);
+    expect(html).toContain("Daftar tidak bisa dimuat");
+    expect(html).toContain('href="/daftar?q=zzz">Coba lagi</a>');
+    expect(daftarPage({ q: "zzz" }, { rows: [], more: false }, session)).toContain('href="/submit?name=zzz"');
+  });
+});
+
+describe("workshop page", () => {
+  const bare = { ...submission, verified: true, source: "osm", image_url: null, phone: null, address: null, city: null, opening_hours: null, motorcycle_tyres: false, tubeless_repair: false };
+
+  it("shows only what is filled, then names the gaps once", () => {
+    const html = workshopDetailPage(bare);
+    expect(html).toContain("<strong>Data terisi 0 dari 6.</strong> Belum ada data: alamat, telepon, WhatsApp, jam buka, layanan, dan foto.");
+    expect(html).not.toContain("<dl");
+    expect(html).toContain("Sumber: OpenStreetMap");
+    expect(html).toContain('<a href="/" class="nav-link" aria-current="true"');
+    expect(html).not.toContain('class="bottom-nav"');
+    expect(html).toMatch(/<a class="contact-link utama"[^>]*maps\/dir[^>]*>(<svg[\s\S]*?<\/svg>)?Tunjukkan rute<\/a>/);
+    expect(html).not.toContain("tel:");
+    for (const later of ["Bantu lengkapi", "Tambah foto", "Laporkan"]) expect(html).not.toContain(later);
+  });
+  it("makes Telepon the one yellow action, with WhatsApp in international form", () => {
+    const html = workshopDetailPage({ ...bare, source: "user", phone: "0812 3456", whatsapp: "0813-999", address: "Jalan Radio Dalam", city: "Jakarta Selatan", opening_hours: "24 jam", motorcycle_tyres: true });
+    expect(html.match(/class="contact-link utama"/g)).toHaveLength(1);
+    expect(html).toContain('<a class="contact-link utama" href="tel:0812 3456">');
+    expect(html).toContain('href="https://wa.me/62813999"');
+    expect(html).toContain("Rute</a>");
+    expect(html).not.toContain("Tunjukkan rute");
+    expect(html).toContain("<dt>Alamat</dt><dd>Jalan Radio Dalam, Jakarta Selatan<button");
+    expect(html).toContain("Sumber: kontributor");
+    expect(html).toContain("<strong>Data terisi 5 dari 6.</strong> Belum ada data: foto.");
+  });
+  it("puts a stored photo on top, ignores a foreign one and keeps a map either way", () => {
+    const photo = workshopDetailPage({ ...bare, image_url: "/images/workshops/a.webp" });
+    expect(photo).toContain('class="detail-page has-photo"');
+    expect(photo).toContain('data-map="detail"');
+    expect(workshopDetailPage({ ...bare, image_url: "https://evil.example/x.jpg" })).not.toContain('<img src="https://evil');
+    expect(workshopDetailPage(bare)).toContain('class="detail-page" data-lat="-6.25"');
+  });
+  it("names a photo in JSON-LD only when the page may show it, as a full address", () => {
+    const image = (image_url: string) => workshopDetailPage({ ...bare, image_url }).match(/"image":"([^"]*)"/)?.[1];
+    expect(image("/images/workshops/a.webp")).toBe("https://tambalban.dpdns.org/images/workshops/a.webp");
+    expect(image("https://evil.example/x.jpg")).toBeUndefined();
+  });
+  it("offers to copy a street address, hidden until the script can do it", () => {
+    const html = workshopDetailPage({ ...bare, address: 'Jalan "Radio" Dalam', city: "Jakarta Selatan" });
+    expect(html).toContain('data-action="copy-address" data-address="Jalan &quot;Radio&quot; Dalam, Jakarta Selatan" hidden>Salin alamat</button>');
+    // An area alone is not an address worth copying.
+    expect(workshopDetailPage({ ...bare, city: "Jakarta Selatan" })).not.toContain("copy-address");
+  });
+  it("shows how much of the six details is filled, with a bar only for the eyes", () => {
+    const full = workshopDetailPage({ ...bare, address: "Jalan Radio Dalam", phone: "0812", whatsapp: "0813", opening_hours: "24 jam", motorcycle_tyres: true, image_url: "/images/workshops/a.webp" });
+    expect(full).toContain('<div class="detail-missing is-complete"><p><strong>Data terisi 6 dari 6.</strong></p><progress max="6" value="6" aria-hidden="true"></progress></div>');
+    expect(full).not.toContain("Belum ada data");
+    expect(workshopDetailPage(bare)).toContain('<progress max="6" value="0" aria-hidden="true">');
+  });
+  it("cannot be broken out of the JSON-LD script by contributor text", () => {
+    const html = workshopDetailPage({ ...bare, name: "</script><script>alert(1)</script>" });
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).toContain("\\u003c/script>");
+    expect(html).toContain(`<link rel="canonical" href="https://tambalban.dpdns.org/workshops/${bare.id}"`);
+  });
+});
+
+describe("Kembali on a workshop page", () => {
+  it("goes back to the list it names, and only then, without the Navigation API", () => {
+    for (const fromList of [true, false]) {
+      const h = clientHarness();
+      let backs = 0;
+      h.window.history = { back: () => { backs++; } };
+      const label = h.node("label");
+      const link = h.node("back"); link.querySelector = (selector: string) => selector === "span" ? label : null;
+      const page = h.node("detail"); page.dataset = { lat: "-6.2452", lon: "106.7993214" };
+      link.closest = (selector: string) => selector === "[data-from-list]" && page.dataset.fromList ? page : null;
+      page.querySelector = (selector: string) => selector === ".page-back" ? link : selector === ".page-back span" ? label : null;
+      const tapped = (match: string, element: unknown) => ({ elt: { closest: (selector: string) => selector === match ? element : null } });
+      if (fromList) h.event("click", tapped('a[href^="/workshops/"]', { closest: () => ({ querySelectorAll: () => [1, 2, 3] }) }));
+      h.forms.set(".detail-page[data-lat]", page);
+      h.window.TambalBanUI.init();
+      expect(label.textContent).toBe(fromList ? "Kembali ke 3 bengkel" : "");
+      h.event("click", tapped('a[data-action="back"]', link), { button: 0 });
+      expect(backs).toBe(fromList ? 1 : 0); // otherwise the link's own address opens
+      // A workshop page reached some other way does not inherit the count.
+      const other = h.node("detail-2"); other.dataset = { lat: "-6.2452", lon: "106.7993214" };
+      other.querySelector = () => null;
+      h.forms.set(".detail-page[data-lat]", other);
+      h.window.TambalBanUI.init();
+      expect(other.dataset.fromList).toBeUndefined();
+    }
+  });
+});
+
+describe("copying the address", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  it.each([["Alamat disalin.", true], ["Alamat tidak bisa disalin", false]])("says %s", async (message, works) => {
+    const copied: string[] = [];
+    const h = clientHarness({ navigator: { clipboard: { writeText: async (text: string) => { if (!works) throw new Error("denied"); copied.push(text); } } } });
+    h.nodes.set("toast", h.node("toast"));
+    const button = h.node("copy"); button.hidden = true; button.dataset = { action: "copy-address", address: "Jalan Radio Dalam" };
+    const page = h.node("detail"); page.dataset = { lat: "-6.2452", lon: "106.7993214" };
+    page.querySelector = (selector: string) => selector === '[data-action="copy-address"]' ? button : null;
+    h.forms.set(".detail-page[data-lat]", page);
+    h.window.TambalBanUI.init();
+    expect(button.hidden).toBe(false);
+    h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? button : null } });
+    await tick();
+    expect(h.nodes.get("toast").innerHTML).toContain(message);
+    expect(copied).toEqual(works ? ["Jalan Radio Dalam"] : []);
+  });
+});
+
+describe("list screen script", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const CITY = { action: "city", city: "Surabaya", lat: "-7.2575", lon: "112.7521" };
+  function listScreen(permission = "granted", restored = false, slowGps = false) {
+    const asked: number[] = [];
+    const answers: Array<() => void> = [];
+    const h = clientHarness({ navigator: {
+      permissions: { query: async () => ({ state: permission }) },
+      geolocation: { getCurrentPosition: (ok: any) => {
+        asked.push(1);
+        const answer = () => ok({ coords: { latitude: -6.2443871, longitude: 106.7993214 } });
+        if (slowGps) answers.push(answer); else answer();
+      } },
+    } });
+    for (const id of ["daftar-q", "daftar-summary", "daftar-clear", "near-me", "list-retry"]) h.nodes.set(id, h.node(id));
+    const root = h.node("daftar"); const results = h.node("daftar-results");
+    h.nodes.set("daftar", root); h.nodes.set("daftar-results", results);
+    // Two rows as the server sends them: the nearer one second.
+    const dom: any[] = [];
+    const list = h.node("list"); list.dataset = { near: "", summary: "2 bengkel cocok." };
+    const parent = { append: (row: any) => { dom.splice(dom.indexOf(row), 1); dom.push(row); } };
+    const posts: any[] = [];
+    const rows = ([["far", "-6.2466"], ["near", "-6.2452"]] as const).map(([id, lat]) => {
+      const post = h.node(`patok-${id}`); post.replaceChildren = function () { this.innerHTML = ""; }; posts.push(post);
+      return Object.assign(h.node(id), { dataset: { lat, lon: "106.7993214" }, querySelector: () => post, parentElement: parent });
+    });
+    dom.push(...rows);
+    list.querySelectorAll = () => [...dom];
+    const filters = h.node("filters");
+    let answered = restored;
+    root.querySelector = (selector: string) => selector === ".daftar-list" && answered ? list : selector === ".daftar-filters" ? filters : null;
+    const chips = ["telepon", "jam"].map(name => {
+      const values: Record<string, string> = { "aria-pressed": "false" };
+      return Object.assign(h.node(name), { dataset: { filter: name }, getAttribute: (key: string) => values[key], setAttribute: (key: string, value: string) => { values[key] = value; } });
+    });
+    h.groups.set("#daftar [data-filter]", chips); h.groups.set(".patok", posts); h.groups.set(".daftar-list", [list]);
+    const answer = async () => { answered = true; h.state.requests.at(-1).resolve({ ok: true, text: async () => "<div></div>" }); await tick(); };
+    const press = (index: number) => h.event("click", { elt: { closest: (selector: string) => selector === "[data-filter]" ? chips[index] : null } });
+    const tap = (dataset: Record<string, string>) => h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? { dataset, closest: () => null } : null } });
+    const type = (value: string) => { h.nodes.get("daftar-q").value = value; h.event("input", { elt: { id: "daftar-q", value } }); };
+    const shown = () => dom.map(row => row.id);
+    h.window.TambalBanUI.init();
+    return { h, asked, answers, answer, press, tap, type, chips, shown, posts, filters, summary: () => h.nodes.get("daftar-summary").textContent as string };
+  }
+
+  it("sorts by the exact position when allowed, sending only a rounded one", async () => {
+    const { h, asked, answer, shown, posts, filters, summary } = listScreen();
+    await tick();
+    expect(asked).toHaveLength(1);
+    expect(h.state.requests.at(-1).url).toBe("/daftar/hasil?dekat=-6.244%2C106.799");
+    await answer();
+    expect(shown()).toEqual(["near", "far"]);
+    expect(posts[1].innerHTML).toBe("<b>90</b><small>m</small>");
+    expect(summary()).toBe("2 bengkel dalam 300 m, dari yang terdekat.");
+    expect(filters.hidden).toBe(false);
+    // HTMX snapshots the page into localStorage: nothing measured from the visitor goes with it.
+    h.event("htmx:beforeHistorySave", {});
+    expect(posts.map(post => post.innerHTML)).toEqual(["", ""]);
+    expect(summary()).toBe("2 bengkel cocok.");
+    expect(shown()).toEqual(["far", "near"]); // as the server sent them
+    // No swap followed: the page on screen is whole again.
+    await tick();
+    expect(shown()).toEqual(["near", "far"]);
+    expect(summary()).toBe("2 bengkel dalam 300 m, dari yang terdekat.");
+    expect(posts[1].innerHTML).toBe("<b>90</b><small>m</small>");
+  });
+  it.each(["a city", "typing"])("ignores a position that arrives after %s", async (intent) => {
+    const { h, answers, tap, type } = listScreen("granted", false, true);
+    await tick();
+    expect(answers).toHaveLength(1);
+    if (intent === "a city") tap(CITY); else type("radio");
+    answers[0]();
+    await new Promise(resolve => setTimeout(resolve, 350)); // past the typing pause
+    expect(h.state.requests.map(request => request.url).filter(url => url.includes("dekat=-6.244"))).toEqual([]);
+    expect(h.state.requests).toHaveLength(1);
+  });
+  it.each(["typing", "a city", "a new position"])("drops an address reply that arrives after %s", async (intent) => {
+    const { h, tap, type } = listScreen("prompt");
+    h.nodes.get("daftar-q").value = "Dago Bandung";
+    tap({ action: "search-place" });
+    const geocode = h.state.requests.at(-1);
+    expect(geocode.url).toBe("/api/geocode?q=Dago+Bandung");
+    if (intent === "typing") type("radio"); else if (intent === "a city") tap(CITY); else tap({ action: "locate" });
+    expect(geocode.opts.signal.aborted).toBe(true);
+    geocode.resolve({ ok: true, status: 200, json: async () => [{ lat: -6.89, lon: 107.613 }] });
+    await tick();
+    expect(h.nodes.get("daftar-q").value).toBe(intent === "typing" ? "radio" : "Dago Bandung");
+    expect(h.state.requests.map(request => request.url).filter(url => url.includes("dekat=-6.890"))).toEqual([]);
+  });
+  it("hides empty distance posts in a restored list when the position is no longer known", async () => {
+    const { posts, summary } = listScreen("prompt", true);
+    await tick();
+    expect(posts.map(post => post.hidden)).toEqual([true, true]);
+    expect(summary()).toBe("2 bengkel cocok.");
+  });
+  it("never asks for the position by itself, and filters what was searched", async () => {
+    const { h, asked, press, chips } = listScreen("prompt");
+    await tick();
+    expect(asked).toHaveLength(0);
+    expect(h.state.requests).toHaveLength(0);
+    press(0);
+    expect(chips[0].getAttribute("aria-pressed")).toBe("true");
+    expect(h.state.requests.at(-1).url).toBe("/daftar/hasil?saring=telepon");
+    press(0);
+    expect(h.state.requests.at(-1).url).toBe("/daftar/hasil?");
+  });
+  it("shows the distance on a workshop's page only when reading the position is already allowed", async () => {
+    for (const [permission, shown] of [["granted", true], ["prompt", false]] as const) {
+      let asked = 0;
+      const h = clientHarness({ navigator: {
+        permissions: { query: async () => ({ state: permission }) },
+        geolocation: { getCurrentPosition: (ok: any) => { asked++; ok({ coords: { latitude: -6.2443871, longitude: 106.7993214 } }); } },
+      } });
+      const post = h.node("post"); const straight = h.node("straight"); post.hidden = straight.hidden = true;
+      const page = h.node("detail"); page.dataset = { lat: "-6.2452", lon: "106.7993214" };
+      page.querySelector = (selector: string) => selector === ".detail-post" ? post : selector === ".detail-straight" ? straight : null;
+      h.forms.set(".detail-page[data-lat]", page);
+      h.window.TambalBanUI.init(); await tick();
+      expect(asked).toBe(shown ? 1 : 0);
+      expect(post.hidden).toBe(!shown);
+      expect(straight.hidden).toBe(!shown);
+    }
   });
 });

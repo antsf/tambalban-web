@@ -16,7 +16,7 @@ vi.mock("./lib/d1", () => ({
   updateWorkshopD1: vi.fn(),
   unpublishWorkshopD1: vi.fn(),
   fetchVerifiedWorkshopsD1: vi.fn(),
-  searchPublishedD1: vi.fn(),
+  listPublishedD1: vi.fn(),
   fetchWorkshopByIdD1: vi.fn(),
   publishWorkshopD1: vi.fn(),
   removeWorkshopD1: vi.fn(),
@@ -592,16 +592,27 @@ describe("GET /images/:bucket/:key", () => {
   });
 });
 describe("installable web routes", () => {
-  it("searches only when there is a query, and says so when the database fails", async () => {
-    vi.mocked(d1.searchPublishedD1).mockResolvedValue([]);
+  it("reads nothing until there is a word, a point or a filter, and says so when the database fails", async () => {
+    vi.mocked(d1.listPublishedD1).mockResolvedValue([]);
     expect((await app.request("/daftar", {}, env)).status).toBe(200);
-    expect(d1.searchPublishedD1).not.toHaveBeenCalled();
+    expect(d1.listPublishedD1).not.toHaveBeenCalled();
     expect(await (await app.request("/daftar?q=%20Depok%20", {}, env)).text()).toContain("Belum tercatat");
-    expect(d1.searchPublishedD1).toHaveBeenCalledWith(env, "Depok", 50);
-    vi.mocked(d1.searchPublishedD1).mockRejectedValue(new Error("boom"));
+    expect(d1.listPublishedD1).toHaveBeenLastCalledWith(env, { q: "Depok", phone: false, hours: false, near: undefined }, 50);
+    vi.mocked(d1.listPublishedD1).mockRejectedValue(new Error("boom"));
     const failed = await app.request("/daftar?q=Depok", {}, env);
     expect(failed.status).toBe(502);
     expect(await failed.text()).not.toContain("boom");
+  });
+  it("sends the rows alone to the page script, with the position rounded and never cached", async () => {
+    vi.mocked(d1.listPublishedD1).mockResolvedValue([]);
+    const rows = await app.request("/daftar/hasil?dekat=-6.2443871,106.7993214&saring=telepon,jam", {}, env);
+    expect(rows.headers.get("Cache-Control")).toBe("no-store");
+    expect(await rows.text()).not.toContain("<html");
+    expect(d1.listPublishedD1).toHaveBeenLastCalledWith(env, { q: "", phone: true, hours: true, near: [-6.244, 106.799] }, 50);
+    // Outside Indonesia, or not two numbers: ignored, so nothing is asked of the database.
+    vi.mocked(d1.listPublishedD1).mockClear();
+    for (const bad of ["51.5,-0.1", "abc", "-6.2"]) await app.request(`/daftar/hasil?dekat=${bad}`, {}, env);
+    expect(d1.listPublishedD1).not.toHaveBeenCalled();
   });
   it("keeps Profil behind a sign-in that comes back to it", async () => {
     vi.mocked(d1.getSessionUser).mockResolvedValue(null);

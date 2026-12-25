@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Phones get *Peta*, *Daftar* and *Profil* tabs at the bottom. Detail, add, sign-in and register
   pages have a back button, and the detail actions and the submit button stay at the bottom of the
   screen.
-- *Daftar* (`/daftar`): search by name, address or area. *Profil* (`/profil`): account, *Tambah
+- *Daftar* (`/daftar`): the closest 50 first when location is allowed (it never prompts by itself),
+  search by name, address or area or from a typed address or city, filters *Bisa ditelepon* and *Ada jam
+  buka*, a photo when there is one, and a floating *Tambah*. What you chose last (a search, a city, an
+  address or your location) wins over anything still loading. *Profil* (`/profil`): account, *Tambah
   bengkel*, the Android app and *Keluar*; signing in from it comes back to it.
 - The site can be installed on a phone: PNG and maskable icons, an offline page, and a service worker
   that stores static files only.
@@ -30,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- New workshop page: the photo on top with the map below, or the map on top; *Telepon* and *Rute*
+  stick to the bottom (*Rute* in yellow when there is no number); only filled details, with *Salin
+  alamat* under a street address; how many of six details are filled and which are missing; the data
+  source instead of the *Terverifikasi* label; the distance when location is already allowed. On wide
+  screens, a column beside a map with the workshops around.
+  *Kembali ke N bengkel* returns to that list, also in browsers without the Navigation API.
+- The typing example in the search field starts with *Cari*, so it does not look like typed text.
 - The home page is a map screen. On phones the map fills the top and the list sits in a panel below;
   from 960px the list is a column beside the map. *Cari di sekitar saya* lists the closest first with
   *Rute* and *Detail* on the selected one. Map popups, numbered rows and the "add a location" note
@@ -52,6 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Admin filter fields hid the keyboard focus ring behind a near-invisible tint.
 - *Cari di sekitar saya* sent the map area centred on the exact position; it is now centred on the
   position rounded to about 100 m.
+- Submitted text is now escaped inside a workshop page's structured data.
+- WhatsApp links used the local `08…` form, which WhatsApp does not open.
+- At 200% text the search field left almost no room to type.
+- The blue "your location" dot took keyboard focus as a button that did nothing.
+- A search word longer than about 48 bytes made *Daftar* fail.
+- A workshop page's structured data names its photo as a full address, and only one the page shows.
 
 ### Changed
 - New look taken from roadside tyre-repair signs: ink and signal-yellow colors, the self-hosted

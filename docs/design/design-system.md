@@ -115,7 +115,7 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 |---|---|---|---|
 | Button | Exists | `primary`, `outline`, `ghost`, `destructive`; sizes 44 / 52; disabled, busy | One `primary` per view |
 | Field (label + input + hint) | Exists | default, focus, invalid (message below, `aria-invalid`), read-only | Label always visible; placeholder is an example, never the label (the map search is the one exception) |
-| Map search | Exists | idle, typing, results, nothing found, load failed | A search icon instead of a visible label (named by `aria-label`). Idle, the placeholder types example searches; not when focused, filled or with reduced motion. **×** clears it |
+| Map search | Exists | idle, typing, results, nothing found, load failed | A search icon instead of a visible label (named by `aria-label`). Idle, the placeholder types example searches (*Cari …*); not when focused, filled or with reduced motion. **×** clears it. Daftar uses the same field and filters its rows as you type |
 | Checkbox | Exists | checked, unchecked, disabled | Whole row is the hit target |
 | Notice | Exists | `error`, `success`; **new** `warning`, `info` | `role="alert"` only for errors |
 | Navigation link | Exists | current (`aria-current`) | Desktop header and admin tabs |
@@ -125,11 +125,12 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Google Play badge | Exists | | Google's official file, never redrawn or recolored; desktop header and Profil |
 | Page heading | Exists | | |
 | Card | Exists | | Border, no shadow |
-| Filter chip | New | off, on (`aria-pressed`), with count | Toggle buttons, not checkboxes |
+| Filter chip | Exists (Daftar) | off, on (`aria-pressed`: 2 px ink on tint) | Toggle buttons, not checkboxes. *Bisa ditelepon*, *Ada jam buka* |
 | Badge | New (generalise) | verified, source, pending, closed, service | Text always present |
-| Workshop row | Exists (map) | with/without address, selected | Distance post, name, *Rute*. The selected row adds a yellow *Rute* and *Detail* |
+| Workshop row | Exists (map, Daftar) | with/without address, photo, selected | Distance post, name. Map: *Rute*, the selected row adds a yellow *Rute* and *Detail*. Daftar: the whole row is a link, with the photo (lazy, fixed size) or an arrow; no empty photo box |
+| Floating button | Exists | | *+ Tambah* on Daftar below 960 px; hidden while the list's own *Tambah bengkel* is visible |
 | Missing-data link | New | | Warning colors; goes to F5 with the field preselected |
-| Completeness meter | New | 0–6 | Number in text, bar is decorative |
+| Completeness meter | Exists (workshop page) | 0–6 | The number and the missing names are text; the bar is decorative. Warning colors until all six are filled |
 | Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; markers carry no numbers (a number counts a cluster). The selected one is larger, ringed yellow and kept out of clusters |
 | Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
 | Queue item (admin) | Exists (new workshops) | selected, selectable, flags, photo; **new** kind | Oldest first |
@@ -159,6 +160,15 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 - From 960 px: a 400 px column (heading, button, search, results) beside the map. Once results show,
   the button is outlined: the selected row's *Rute* is the yellow one.
 - Without location the panel asks *Kamu di mana?* with city shortcuts (flows.md §1).
+
+### Workshop page (`/workshops/:id`)
+
+- Below 960 px: the photo, or without one the map, with the back button on it; the name with its
+  distance post (it drops below the name when large text leaves no room); the source tag; the filled
+  details; a small map when there is a photo; the missing-data line in warning colors. The actions stick
+  to the bottom. The phone map does not drag, so it never traps the page scroll.
+- From 960 px: a 400 px column beside a full-height map that also shows the workshops around.
+- The photo is 4:3 (240 px tall below 960 px) and sized before it loads, so nothing shifts.
 
 ### Admin screens
 
@@ -195,7 +205,8 @@ Required on every screen:
 - Text contrast ≥ 7:1, control boundaries ≥ 3:1. Contrast values are noted in `tokens.json`.
 - Status changes announced through a live region; errors move focus to the message or the field.
 - Works at 200 % zoom and 320 px width without horizontal scrolling (except the map and admin tables).
-- Location, camera and notifications are requested only after a user action.
+- Location, camera and notifications are requested only after a user action. A location permission
+  already granted may be read without one (spec §7).
 
 ## 6. Engineering rules (from v1, still binding)
 

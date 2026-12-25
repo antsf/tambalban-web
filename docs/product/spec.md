@@ -49,9 +49,9 @@ IDs are referenced by flows, the plan and pull requests.
   straight-line distance and say so. Without location, search by place or name.
 - **F2 Map with clustering.** Markers cluster at low zoom. Data loads per viewport (bounding box) with a
   hard limit and an explicit "zoom in to see more" state, never a silent cut-off.
-- **F3 Workshop detail.** Map, distance (if location is known), call / route / copy address, opening
-  hours, services, source, last updated, and a **completeness meter** (filled fields of 6:
-  address, phone, WhatsApp, opening hours, services, photo).
+- **F3 Workshop detail.** Photo and map, distance (if location is known), call / route / copy address,
+  opening hours, services and source. Only filled details are shown, then a **completeness meter**
+  (filled of 6: address, phone, WhatsApp, opening hours, services, photo) names what is missing.
 
 ### Improve
 
@@ -141,7 +141,7 @@ All current routes keep working until the Android app has moved. New and changed
 | Reach | Works on XL, Telkomsel, Indosat and Tri mobile data (F11). |
 | Performance | Home page HTML + CSS + first-party JS under 150 KB compressed; first results within 2.5 s on a throttled "Fast 4G" profile. |
 | Accessibility | WCAG 2.2 AA. Keyboard and screen-reader usable. Touch targets ≥ 44 px. See the design system. |
-| Privacy | Location is requested only on tap, rounded to 3 decimals (~100 m) before it leaves the device, and never stored or logged. |
+| Privacy | The location prompt appears only on tap; a permission already granted may be read without one (Daftar and workshop pages). The position is rounded to 3 decimals (~100 m) before it leaves the device, and never stored or logged. |
 | Security | Server sets `user_id`, `status` and `source`; clients never do. Rate limits on every write. Admin actions need the admin role. |
 | Data licence | OSM-derived rows are ODbL: keep attribution on every page that shows them; any bulk export stays ODbL. |
 | Browsers | Last 2 versions of Chrome Android, Safari iOS, Chrome, Firefox, Edge. |

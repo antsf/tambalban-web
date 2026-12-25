@@ -1,7 +1,8 @@
 import { esc, layout, errorToast, field, checkbox } from "./layout";
-import { BOOST, backLink, button, icon, pageHeading, playBadge } from "./components";
+import { BOOST, backLink, button, icon, pageHeading, playBadge, storedPhoto } from "./components";
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
+import type { ListFilter } from "../lib/d1";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -19,6 +20,14 @@ export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "c
 const CITY_SHORTCUTS: Array<[string, number, number]> = [["Jakarta", -6.1754, 106.8272], ["Surabaya", -7.2575, 112.7521], ["Bandung", -6.9175, 107.6191], ["Semarang", -6.9932, 110.4203]];
 const LOCATE_ICON = icon('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
 const SEARCH_ICON = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
+const CLEAR_ICON = icon('<path d="M6 6l12 12M18 6 6 18"/>', 20);
+const PHONE_ICON = icon('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>');
+const ROUTE_ICON = icon('<path d="M9 19v-7a3 3 0 0 1 3-3h7"/><path d="m15 5 4 4-4 4"/>');
+const CHEVRON_ICON = icon('<path d="m9 5 7 7-7 7"/>');
+const PIN_ICON = icon('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>');
+const PLUS_ICON = icon('<path d="M12 5v14M5 12h14"/>');
+const cityChips = () => `<div class="city-chips" role="group" aria-label="Pilih kota">${CITY_SHORTCUTS.map(([city, lat, lon]) => `<button type="button" class="chip" data-action="city" data-city="${city}" data-lat="${lat}" data-lon="${lon}">${city}</button>`).join("")}</div>`;
+const filled = (value: string | null | undefined): value is string => !!value?.trim();
 
 // Phones: map above, panel below. From 960px: panel on the left. ui.js switches data-view (intro, results, where).
 export function homePage(session: { email: string | null; admin: boolean } = { email: null, admin: false }, flash = ""): string {
@@ -37,7 +46,7 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
           <form id="discovery-search" class="search-box" role="search" action="/daftar">
             ${SEARCH_ICON}
             <input id="q" name="q" type="search" class="input" aria-label="Cari nama bengkel, alamat, atau kota" placeholder="Nama, alamat, atau kota" autocomplete="off" enterkeyhint="search" />
-            <button type="button" id="search-clear" class="search-clear" data-action="search-clear" aria-label="Hapus pencarian" hidden>${icon('<path d="M6 6l12 12M18 6 6 18"/>', 20)}</button>
+            <button type="button" id="search-clear" class="search-clear" data-action="search-clear" aria-label="Hapus pencarian" hidden>${CLEAR_ICON}</button>
           </form>
           <p id="suggest-status" class="sr-only" role="status"></p>
           <div id="suggest" class="suggest" hidden></div>
@@ -48,7 +57,7 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
           <div class="view-where">
             <h2>Kamu di mana?</h2>
             <button type="button" class="search-launch" data-action="search-open" aria-label="Cari nama bengkel, alamat, atau kota">${SEARCH_ICON}<span>Nama, alamat, atau kota</span></button>
-            <div class="city-chips" role="group" aria-label="Pilih kota">${CITY_SHORTCUTS.map(([city, lat, lon]) => `<button type="button" class="chip" data-action="city" data-city="${city}" data-lat="${lat}" data-lon="${lon}">${city}</button>`).join("")}</div>
+            ${cityChips()}
             <button type="button" id="where-retry" class="where-retry" data-action="locate" hidden>${LOCATE_ICON}<span id="where-retry-label"></span></button>
           </div>
           <section class="view-results" aria-labelledby="count">
@@ -78,53 +87,61 @@ export function workshopDetailPage(
     );
   }
 
-  const svc = SERVICE_LABELS.filter(([k]) => w[k]).map(([, label]) => label);
+  const point = Number.isFinite(w.lat) && Number.isFinite(w.lon);
+  const photo = storedPhoto(w.image_url);
+  const services = SERVICE_LABELS.filter(([k]) => w[k]).map(([, label]) => label);
+  // Only what is filled gets a row; what is missing is named once, below.
   const rows: Array<[string, string | null]> = [
-    ["Alamat", w.address],
-    ["Kota", w.city],
-    ["Kecamatan", w.district],
-    ["Provinsi", w.province],
-    ["Jam buka", w.opening_hours],
+    [filled(w.address) ? "Alamat" : "Daerah", [w.address, w.district, w.city, w.province].filter(filled).join(", ")],
     ["Telepon", w.phone],
     ["WhatsApp", w.whatsapp],
+    ["Jam buka", w.opening_hours],
     ["Website", w.website],
     ["Instagram", w.instagram],
   ];
+  // ui.js shows the copy button where the browser can copy. An area alone is not an address.
+  const copy = (label: string, v: string) => label === "Alamat"
+    ? `<button type="button" class="link-button copy-address" data-action="copy-address" data-address="${esc(v)}" hidden>Salin alamat</button>` : "";
+  const data = rows.filter(([, v]) => filled(v)).map(([label, v]) => `<div><dt>${label}</dt><dd>${esc(v!)}${copy(label, v!)}</dd></div>`).join("")
+    + (services.length ? `<div><dt>Layanan</dt><dd class="detail-services">${services.map((name) => `<span class="tag">${esc(name)}</span>`).join("")}</dd></div>` : "");
+  // The six details of spec F3: one summary says how many are filled and names the rest.
+  const details: Array<[string, boolean]> = [
+    ["alamat", filled(w.address)],
+    ["telepon", filled(w.phone)],
+    ["WhatsApp", filled(w.whatsapp)],
+    ["jam buka", filled(w.opening_hours)],
+    ["layanan", services.length > 0],
+    ["foto", !!photo],
+  ];
+  const gaps = details.filter(([, has]) => !has).map(([name]) => name);
+  const have = details.length - gaps.length;
 
-  const detailRows = rows
-    .filter(([, v]) => v)
-    .map(
-      ([label, v]) =>
-        `<div class="flex justify-between gap-4 border-b border-brand-divider py-3 text-base"><dt class="text-brand-textSecondary">${esc(label)}</dt><dd class="font-medium text-brand-onSurface">${esc(v!)}</dd></div>`,
-    )
-    .join("");
+  // One yellow action: Telepon, else WhatsApp, else the route.
+  const call = filled(w.phone);
+  const chat = filled(w.whatsapp) ? w.whatsapp.replace(/\D/g, "").replace(/^0/, "62").replace(/^8/, "628") : "";
+  const actions = [
+    call ? `<a class="contact-link utama" href="tel:${esc(w.phone!)}">${PHONE_ICON}Telepon</a>` : "",
+    chat ? `<a class="contact-link${call ? "" : " utama"}" target="_blank" rel="noopener noreferrer" href="https://wa.me/${chat}">WhatsApp</a>` : "",
+    point ? `<a class="contact-link${call || chat ? "" : " utama"}" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${w.lat},${w.lon}">${ROUTE_ICON}${call || chat ? "Rute" : "Tunjukkan rute"}</a>` : "",
+  ].join("");
+  const at = point ? ` data-lat="${w.lat}" data-lon="${w.lon}"` : "";
 
+  // M4 (change_requests) adds "Bantu lengkapi" inside .detail-missing, "Tambah foto" over the photo or map,
+  // and "Laporkan tutup atau lokasi salah" after the box. None of them is shown until then.
   const body = `
-    <div class="detail-page">
-    <div class="mx-auto max-w-2xl space-y-6">
-      ${backLink()}
-      <div class="papan papan-judul">
-        <h1 class="font-disp text-4xl font-bold leading-none text-brand-onSurface">${esc(w.name)}</h1>
-        <p class="mt-1 flex flex-wrap items-center gap-2 font-semibold">
-          ${badge("Terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer")}
-          ${w.city ? `<span>${esc(w.city)}</span>` : ""}
-          ${w.source === "osm" ? `<span>(OpenStreetMap)</span>` : ""}
-        </p>
+    <div class="detail-page${photo ? " has-photo" : ""}"${at}>
+      <div class="detail-col">
+        ${backLink()}
+        ${photo ? `<figure class="detail-photo"><img src="${esc(photo)}" alt="Foto ${esc(w.name)}" width="800" height="600" /></figure>` : ""}
+        <header class="detail-head">
+          <div class="detail-title"><h1>${esc(w.name)}</h1><span class="patok detail-post" hidden></span></div>
+          <p class="detail-tags"><span class="tag">Sumber: ${w.source === "osm" ? "OpenStreetMap" : "kontributor"}</span><span class="tag detail-straight" hidden>Jarak garis lurus</span></p>
+        </header>
+        ${data ? `<dl class="detail-data">${data}</dl>` : ""}
+        <div class="contact-links aksi action-bar">${actions}</div>
+        <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress></div>
       </div>
-
-      ${w.image_url ? `<img src="${esc(w.image_url)}" alt="${esc(w.name)}" class="aspect-video w-full papan-data object-cover" />` : ""}
-
-      <dl class="papan-data px-5 py-2">
-        ${detailRows}
-        ${svc.length ? `<div class="flex justify-between gap-3 border-b border-brand-divider py-3 text-base"><dt class="text-brand-textSecondary">Layanan</dt><dd class="flex flex-wrap justify-end gap-1.5">${svc.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join("")}</dd></div>` : ""}
-      </dl>
-    </div>
-
-    <div class="contact-links aksi action-bar">
-      ${w.whatsapp ? `<a class="contact-link utama" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
-      ${w.phone ? `<a class="contact-link utama" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
-      ${w.lat !== undefined && w.lon !== undefined ? `<a class="contact-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
-    </div>
+      ${point ? `<div class="detail-map" data-map="detail" data-id="${esc(w.id)}"${at} role="region" aria-label="Peta lokasi ${esc(w.name)}"></div>` : ""}
     </div>`;
 
   const jsonLd = [
@@ -133,7 +150,7 @@ export function workshopDetailPage(
       "@type": "LocalBusiness",
       name: w.name,
       url: `${SITE_URL}/workshops/${w.id}`,
-      image: w.image_url ?? undefined,
+      image: photo ? new URL(photo, SITE_URL).href : undefined,
       ...(w.phone ? { telephone: w.phone } : {}),
       ...(w.address || w.city || w.province
         ? {
@@ -149,10 +166,11 @@ export function workshopDetailPage(
       ...(w.lat !== undefined && w.lon !== undefined
         ? { geo: { "@type": "GeoCoordinates", latitude: w.lat, longitude: w.lon } }
         : {}),
-    }),
+      // "<" escaped: contributor text must not be able to close the script element.
+    }).replace(/</g, "\\u003c"),
   ];
 
-  return layout({ title: w.name, active: "", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col", canonical: `${SITE_URL}/workshops/${w.id}`, jsonLd }, body);
+  return layout({ title: w.name, active: "detail", maps: point, admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col", canonical: `${SITE_URL}/workshops/${w.id}`, jsonLd }, body);
 }
 
 /** `next` is only ever "/profil": the routes accept nothing else. */
@@ -287,25 +305,76 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
 
 type PageSession = { email: string | null; admin: boolean };
 
-/** Minimal list by name, address or area; Tahap 4 adds distance, filters and photos. */
-export function daftarPage(query: string, rows: Workshop[], session: PageSession, opts: { more?: boolean; failed?: boolean } = {}): string {
-  const row = (w: Workshop) => {
-    const where = [w.address, w.city].filter(Boolean).join(", ");
-    return `<li><a href="/workshops/${esc(w.id)}" ${BOOST}><span class="list-name">${esc(w.name)}</span>${where ? `<span class="list-where">${esc(where)}</span>` : ""}</a></li>`;
-  };
-  let results = `<p class="list-hint">Cari kota atau nama bengkel untuk melihat daftarnya.</p>`;
-  if (opts.failed) results = `<p class="alert notice-error" role="alert">Daftar tidak bisa dimuat. Tekan Cari untuk mencoba lagi.</p>`;
-  else if (query && !rows.length) results = `<div class="list-empty"><h2>Belum tercatat</h2><p>Tidak ada bengkel yang cocok dengan “${esc(query)}”.</p><a class="btn" data-variant="outline" href="/submit" ${BOOST}>Tambah bengkel</a></div>`;
-  else if (query) results = `<p role="status">${opts.more ? `Menampilkan ${rows.length} pertama. Persempit pencarian.` : `${rows.length} bengkel cocok.`}</p><ul class="list-rows">${rows.map(row).join("")}</ul>`;
+/** What /daftar found; `null` means nothing was asked yet (no word, point or filter). */
+export type ListResult = { rows: Workshop[]; more: boolean } | "failed" | null;
+
+/** ui.js replaces these with "N bengkel dalam …" once it can measure distances. */
+function listSummary(result: ListResult): string {
+  if (result === "failed") return "Daftar tidak bisa dimuat. Periksa koneksi, lalu coba lagi.";
+  if (!result) return "Cari kota atau nama bengkel, atau aktifkan lokasi untuk melihat yang terdekat.";
+  if (!result.rows.length) return "Belum ada yang cocok.";
+  return result.more ? `Menampilkan ${result.rows.length} pertama. Persempit pencarian.` : `${result.rows.length} bengkel cocok.`;
+}
+
+function listRow(w: Workshop, near: boolean): string {
+  const where = [w.address, w.city].filter(filled).join(", ");
+  const photo = storedPhoto(w.image_url);
+  // The distance post is filled in by ui.js: only the browser knows the exact position.
+  return `<li data-lat="${w.lat}" data-lon="${w.lon}"><a href="/workshops/${esc(w.id)}" ${BOOST}>${near ? '<span class="patok"></span>' : ""}<span class="daftar-text"><span class="daftar-name">${esc(w.name)}</span>${where ? `<span class="daftar-where">${esc(where)}</span>` : ""}</span>${photo ? `<img src="${esc(photo)}" alt="" width="80" height="72" loading="lazy" decoding="async" />` : CHEVRON_ICON}</a></li>`;
+}
+
+/** The part of /daftar that typing, filters and location replace. */
+export function daftarResults(list: ListFilter, result: ListResult): string {
+  const open = (flags = "") => `<div class="daftar-list"${flags} data-summary="${esc(listSummary(result))}">`;
+  if (result === "failed") return `${open()}</div>`;
+  if (!result) {
+    return `${open()}<div class="daftar-start"><button type="button" class="btn locate-cta" data-variant="primary" data-action="locate">${LOCATE_ICON}Cari di sekitar saya</button>${cityChips()}</div></div>`;
+  }
+  const { rows, more } = result;
+  const q = list.q ?? "";
+  const why = list.phone || list.hours
+    ? "Tidak ada yang cocok dengan filter ini. Matikan filter untuk melihat yang lain."
+    : q ? `Tidak ada bengkel yang cocok dengan “${esc(q)}”.` : "Belum ada bengkel tercatat.";
+  return `${open(`${list.near ? " data-near" : ""}${more ? " data-more" : ""}`)}
+    ${rows.length ? `<ul class="daftar-rows">${rows.map((w) => listRow(w, !!list.near)).join("")}</ul>` : `<div class="list-empty"><h2>Belum tercatat</h2><p>${why}</p></div>`}
+    ${q ? `<div class="daftar-place"><button type="button" class="suggest-row" data-action="search-place">${PIN_ICON}<span>Cari “${esc(q)}” sebagai alamat atau kota</span></button><p id="suggest-note" class="suggest-note" role="status"></p></div>` : ""}
+    <div class="daftar-end"><span>Ada yang belum tercatat?</span><a class="btn" data-variant="outline" href="/submit${q && !rows.length ? `?name=${encodeURIComponent(q)}` : ""}" ${BOOST}>Tambah bengkel</a></div>
+    ${list.near && rows.length ? `<p class="daftar-note">Jarak garis lurus.</p>` : ""}
+  </div>`;
+}
+
+export function daftarPage(list: ListFilter, result: ListResult, session: PageSession): string {
+  const q = list.q ?? "";
+  const on = [list.phone && "telepon", list.hours && "jam"].filter((v): v is string => !!v);
+  // Without JavaScript each chip submits the set of filters with itself switched over.
+  const chip = (name: string, label: string) =>
+    `<button type="submit" class="chip" name="saring" value="${(on.includes(name) ? on.filter((f) => f !== name) : [...on, name]).join(",")}" aria-pressed="${on.includes(name)}" data-filter="${name}">${label}</button>`;
+  const retry = new URLSearchParams({ ...(q && { q }), ...(on.length && { saring: on.join(",") }) }).toString();
   const body = `
-    <div class="list-page">
-      <h1>Daftar bengkel</h1>
-      <form class="list-search" method="get" action="/daftar" role="search" ${BOOST}>
-        <div class="field"><label class="label" for="daftar-q">Nama, alamat, atau kota</label>
-          <input id="daftar-q" name="q" type="search" class="input" value="${esc(query)}" placeholder="Contoh: Surabaya" maxlength="100" /></div>
-        ${button("Cari", { type: "submit" })}
+    <div class="daftar" id="daftar">
+      <div class="daftar-head">
+        <h1>Daftar bengkel</h1>
+        <p id="daftar-summary" role="status">${esc(listSummary(result))}</p>
+        <a id="list-retry" class="btn" data-variant="outline" data-action="list-retry" href="/daftar${retry ? `?${esc(retry)}` : ""}"${result === "failed" ? "" : " hidden"}>Coba lagi</a>
+        <p id="location-status" role="status" aria-live="polite"></p>
+        <button type="button" id="where-retry" class="where-retry" data-action="locate" hidden>${LOCATE_ICON}<span id="where-retry-label"></span></button>
+        <button type="button" id="near-me" class="where-retry" data-action="locate" hidden>${LOCATE_ICON}Cari di sekitar saya</button>
+      </div>
+      <span class="daftar-mark" aria-hidden="true"></span>
+      <form id="daftar-search" class="daftar-search" method="get" action="/daftar" role="search">
+        <div class="search-box">
+          ${SEARCH_ICON}
+          <input id="daftar-q" name="q" type="search" class="input" aria-label="Cari nama bengkel, alamat, atau kota" placeholder="Nama, alamat, atau kota" value="${esc(q)}" maxlength="100" autocomplete="off" enterkeyhint="search" />
+          <button type="button" id="daftar-clear" class="search-clear" data-action="search-clear" aria-label="Hapus pencarian"${q ? "" : " hidden"}>${CLEAR_ICON}</button>
+        </div>
+        ${on.length ? `<input type="hidden" name="saring" value="${on.join(",")}" />` : ""}
       </form>
-      ${results}
+      <form class="daftar-filters" method="get" action="/daftar"${result ? "" : " hidden"}>
+        ${q ? `<input type="hidden" name="q" value="${esc(q)}" />` : ""}
+        ${chip("telepon", "Bisa ditelepon")}${chip("jam", "Ada jam buka")}
+      </form>
+      <div id="daftar-results">${daftarResults(list, result)}</div>
+      <a class="fab" href="/submit" aria-label="Tambah bengkel" ${BOOST}>${PLUS_ICON}Tambah</a>
     </div>`;
   return layout({ title: "Daftar bengkel", active: "daftar", admin: session.admin, user: session.email ?? undefined, canonical: `${SITE_URL}/daftar`, bodyClass: "flex min-h-screen flex-col" }, body);
 }
@@ -368,10 +437,6 @@ export function adminLoginPage(error?: string): string {
       </form>
     </div>`;
   return layout({ title: "Login admin", active: "admin-login", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
-}
-
-function badge(text: string, cls: string): string {
-  return `<span class="rounded px-2 py-0.5 text-xs font-medium ${cls}">${esc(text)}</span>`;
 }
 
 function fmtDate(iso: string): string {
