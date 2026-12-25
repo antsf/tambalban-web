@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { commitId } from '../worker/scripts/commit-id.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -36,4 +37,11 @@ test('R1: all active workflow installs use npm ci and CI runs the coverage scrip
   const { scripts } = JSON.parse(read('worker/package.json'));
   assert.match(scripts['test:coverage'], /--coverage\.reporter=lcov/);
   assert.match(scripts['test:coverage'], /--coverage\.thresholds\.lines=55/);
+});
+
+test('the deploy bakes the commit of the build into the page', () => {
+  assert.match(read('.github/workflows/ci.yml'), /^\s*run: node scripts\/wrangler\.mjs deploy\s*$/m);
+  assert.equal(commitId('a2eeba0123456789', () => 'ignored'), 'a2eeba0');
+  assert.equal(commitId('', () => 'b1c2d3e4f5\n'), 'b1c2d3e');
+  assert.equal(commitId('', () => { throw new Error('no git'); }), 'dev');
 });

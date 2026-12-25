@@ -4,8 +4,8 @@
   "description": "Peta bengkel tambal ban terverifikasi di Indonesia.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8F9FA",
-  "theme_color": "#17181A",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "icons": [
     {
       "src": "/icon.svg",

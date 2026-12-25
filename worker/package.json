@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "dev": "npm run build && node scripts/wrangler.mjs dev",
+    "deploy": "npm run build && node scripts/wrangler.mjs deploy",
     "build": "npm run build:tokens && npm run build:css && npm run build:ui",
     "build:tokens": "node scripts/build-tokens.mjs",
     "build:ui": "node scripts/build-ui.mjs",

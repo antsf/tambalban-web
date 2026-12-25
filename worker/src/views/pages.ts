@@ -536,7 +536,7 @@ export interface AdminDataQuery {
 }
 
 function badge(text: string, cls: string): string {
-  return `<span class="rounded-full px-2 py-0.5 text-xs font-medium ${cls}">${esc(text)}</span>`;
+  return `<span class="rounded px-2 py-0.5 text-xs font-medium ${cls}">${esc(text)}</span>`;
 }
 
 function adminDataRow(row: Workshop): string {

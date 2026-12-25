@@ -1,4 +1,5 @@
 import { SITE_URL } from "../lib/site";
+import { VERSION_LABEL } from "../lib/version";
 import { esc } from "./escape";
 import { navLink, navigationDrawer, notice } from "./components";
 export { esc } from "./escape";
@@ -75,6 +76,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   const footer = `
     <footer class="site-footer">
       <span>Data: OpenStreetMap © kontributor (ODbL) & pengguna.</span><span>Hubungi bengkel untuk memastikan layanan dan jam buka.</span>
+      <span class="site-version">${esc(VERSION_LABEL)}</span>
     </footer>`;
 
   return `<!DOCTYPE html>
@@ -85,7 +87,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   <meta name="description" content="${esc(description)}" />
   ${admin ? `<meta name="robots" content="noindex" />` : ""}
   ${canonical ? `<link rel="canonical" href="${esc(canonical)}" />` : ""}
-  <meta name="theme-color" content="#17181A" />
+  <meta name="theme-color" content="#FFFFFF" />
   <link rel="preload" href="/fonts/passion-one-700.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
