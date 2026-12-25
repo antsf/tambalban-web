@@ -775,7 +775,9 @@
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
     tiles.on('tileerror', () => {
-      if (alive(state)) text(kind === 'picker' || kind === 'drop' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.');
+      if (!alive(state)) return;
+      if (kind === 'drop') text('pick-note', 'Latar peta belum tersedia. Periksa koneksi; cari alamat dan lokasi saya masih bisa dipakai.');
+      else text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.');
     });
     if (kind === 'discovery') {
       state.layer = markerLayer(map); map.on('moveend', () => { if (!state.resizing) schedule(state); });
