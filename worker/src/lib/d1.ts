@@ -234,6 +234,15 @@ export async function fetchVerifiedWorkshopsD1(
   return results;
 }
 
+/** The /daftar page: name, address or area. Kept apart from the query /api/v2 uses, so Android responses never move. */
+export async function searchPublishedD1(env: Env, q: string, limit = 50): Promise<WorkshopRowD1[]> {
+  const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+  const { results } = await env.DB.prepare(
+    `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE verified = 1 AND (name LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR district LIKE ? ESCAPE '\\') ORDER BY name ASC LIMIT ?`,
+  ).bind(like, like, like, like, limit + 1).all<WorkshopRowD1>();
+  return results;
+}
+
 /** Read-only, public. Same verified=1 gate as fetchVerifiedWorkshopsD1. */
 export async function fetchWorkshopByIdD1(env: Env, id: string): Promise<WorkshopRowD1 | null> {
   const row = await env.DB.prepare(`SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE id = ? AND verified = 1`)

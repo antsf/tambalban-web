@@ -16,6 +16,7 @@ vi.mock("./lib/d1", () => ({
   updateWorkshopD1: vi.fn(),
   unpublishWorkshopD1: vi.fn(),
   fetchVerifiedWorkshopsD1: vi.fn(),
+  searchPublishedD1: vi.fn(),
   fetchWorkshopByIdD1: vi.fn(),
   publishWorkshopD1: vi.fn(),
   removeWorkshopD1: vi.fn(),
@@ -588,5 +589,48 @@ describe("GET /images/:bucket/:key", () => {
     expect(res.status).toBe(200);
     expect(env.AVATARS_BUCKET.get).toHaveBeenCalledWith("abc123.webp");
     expect(env.WORKSHOPS_BUCKET.get).not.toHaveBeenCalled();
+  });
+});
+describe("installable web routes", () => {
+  it("searches only when there is a query, and says so when the database fails", async () => {
+    vi.mocked(d1.searchPublishedD1).mockResolvedValue([]);
+    expect((await app.request("/daftar", {}, env)).status).toBe(200);
+    expect(d1.searchPublishedD1).not.toHaveBeenCalled();
+    expect(await (await app.request("/daftar?q=%20Depok%20", {}, env)).text()).toContain("Belum tercatat");
+    expect(d1.searchPublishedD1).toHaveBeenCalledWith(env, "Depok", 50);
+    vi.mocked(d1.searchPublishedD1).mockRejectedValue(new Error("boom"));
+    const failed = await app.request("/daftar?q=Depok", {}, env);
+    expect(failed.status).toBe(502);
+    expect(await failed.text()).not.toContain("boom");
+  });
+  it("keeps Profil behind a sign-in that comes back to it", async () => {
+    vi.mocked(d1.getSessionUser).mockResolvedValue(null);
+    const anonymous = await app.request("/profil", {}, env);
+    expect(anonymous.status).toBe(302);
+    expect(anonymous.headers.get("Location")).toBe("/login?next=/profil");
+    const signedIn = await app.request("/profil", { headers: { Cookie: loggedInCookie() } }, env);
+    expect(await signedIn.text()).toContain(FAKE_USER.email);
+    const fromLogin = await app.request("/login?next=/profil", { headers: { Cookie: loggedInCookie() } }, env);
+    expect(fromLogin.headers.get("Location")).toBe("/profil");
+  });
+  it("redirects after sign-in to Profil or the add form, never to a client-chosen address", async () => {
+    vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...FAKE_USER, password_hash: "hashed:rahasia123" } as never);
+    vi.mocked(d1.createSession).mockResolvedValue({ token: "t", expiresAt: "2099-01-01T00:00:00.000Z" });
+    const login = async (next?: string) => (await app.request("/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: FAKE_USER.email, password: "rahasia123", next }),
+    }, env)).headers.get("HX-Redirect");
+    expect(await login("/profil")).toBe("/profil");
+    expect(await login("https://evil.example")).toBe("/submit");
+    expect(await login()).toBe("/submit");
+  });
+  it("serves the service worker and offline page without a session", async () => {
+    const sw = await app.request("/sw.js", {}, env);
+    expect(sw.headers.get("Content-Type")).toContain("text/javascript");
+    expect(sw.headers.get("Cache-Control")).toBe("no-cache");
+    expect(await sw.text()).toContain('const CACHE = "tambalban-dev"');
+    const offline = await app.request("/offline", {}, env);
+    expect(await offline.text()).toContain("Tidak ada koneksi");
+    expect(d1.getSessionUser).not.toHaveBeenCalled();
   });
 });

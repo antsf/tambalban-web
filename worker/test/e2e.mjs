@@ -208,13 +208,13 @@ console.log("\n[4] Submit flow");
 // ---------- 4b. Session consistency (header/nav state per session) ----------
 console.log("\n[4b] Session consistency");
 {
-  // User logged in: home header must show "Keluar", not "Masuk"
+  // User logged in: home header must show "Profil", not "Masuk"
   const login = await post("/api/auth/login", JSON.stringify({ email, password }));
   const token = parseCookie(login.setCookie, "tb_access_token");
 
   if (token) {
     const home = await get("/", { cookie: `tb_access_token=${token}` });
-    check("logged-in user home shows Keluar", home.text.includes("Keluar"));
+    check("logged-in user home shows Profil", home.text.includes(">Profil</a>"));
     check("logged-in user home hides Masuk", !home.text.includes(">Masuk<"));
     check("logged-in user home shows their email context", home.status === 200);
 
@@ -227,12 +227,12 @@ console.log("\n[4b] Session consistency");
     check("session consistency — skipped (no JWT)", true, "skipped: no token returned");
   }
 
-  // Admin logged in: /submit keeps admin nav and explains the separate contributor account
+  // Admin logged in: /submit links to the admin screens and explains the separate contributor account
   const alogin = await post("/api/admin/login", JSON.stringify({ password: ADMIN_PASSWORD }));
   const asession = parseCookie(alogin.setCookie, "tb_admin_session");
   if (asession) {
     const submit = await get("/submit", { cookie: `tb_admin_session=${asession}` });
-    check("admin visiting /submit keeps admin nav", submit.text.includes("Antrian"));
+    check("admin visiting /submit links to admin", submit.text.includes('href="/admin"'));
     check("admin visiting /submit does NOT show 'Masuk dulu'", !submit.text.includes("Masuk dulu untuk menambah"));
     check("admin visiting /submit explains separate contributor account", submit.text.includes("Sesi admin terpisah"));
 
@@ -300,7 +300,7 @@ console.log("\n[7] Admin pages");
   const cookie = session ? `tb_admin_session=${session}` : "";
 
   if (cookie) {
-    const queue = await get("/admin", { cookie });
+    const queue = await get("/admin?pilih=1", { cookie });
     check("admin queue page 200", queue.status === 200);
     check("queue page has bulk checkbox", queue.text.includes("q-cb"));
     check("queue page has bulk bar", queue.text.includes("bulk-bar"));
@@ -308,9 +308,9 @@ console.log("\n[7] Admin pages");
 
     const data = await get("/admin/data", { cookie });
     check("admin data page 200", data.status === 200);
-    check("data page has 'Semua data'", data.text.includes("Semua data"));
+    check("data page has its heading", data.text.includes("Data bengkel"));
     check("data page exposes load-more pagination", data.text.includes('data-action="load-more"') && data.text.includes('src="/ui.js"'));
-    check("data page has filters", data.text.includes("verified") && data.text.includes("source"));
+    check("data page has filters", data.text.includes('name="filter"') && data.text.includes('name="source"'));
 
     const users = await get("/admin/users", { cookie });
     check("admin users page 200", users.status === 200);

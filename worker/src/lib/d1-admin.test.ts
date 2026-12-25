@@ -75,6 +75,15 @@ describe("admin queries on D1", () => {
     expect(await ids("alamat")).toEqual([OLDER, NEWER, FAR].sort());
   });
 
+  it("searches published rows by name, address or area for /daftar", async () => {
+    const ids = async (q: string, limit?: number) => (await d1.searchPublishedD1(env, q, limit)).map((r) => r.id);
+    expect(await ids("jalan contoh")).toEqual([LIVE]);
+    expect(await ids(NEWER)).toEqual([]);
+    expect(await ids("%")).toEqual([]);
+    // One row past the limit tells the page there is more.
+    expect(await ids("33333333", 1)).toEqual([LIVE, FAR]);
+  });
+
   it("edits and publishes in one statement without touching source or sender", async () => {
     await d1.updateWorkshopD1(env, OLDER, {
       name: "Nama baru", lat: -6.251, lon: 106.791, address: "Jalan Baru", city: "Jakarta", phone: "0811",

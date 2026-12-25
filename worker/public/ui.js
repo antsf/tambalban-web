@@ -3,7 +3,6 @@
   'use strict';
   if (window.TambalBanUI) { window.TambalBanUI.init(); return; }
   const maps = new Map();
-  const dialogs = new WeakSet();
   let leafletPromise;
   let pagination = null;
   let bulkController = null;
@@ -359,16 +358,6 @@
     for (const [form, controller] of uploads) if (!form.isConnected) { controller.abort(); uploads.delete(form); }
     restoreSubmissionDraft();
     for (const state of maps.values()) { if (!state.container.isConnected) destroy(state); else resize(state); }
-    document.querySelectorAll('dialog.drawer').forEach(dialog => {
-      if (dialogs.has(dialog)) return;
-      dialogs.add(dialog);
-      dialog.addEventListener('close', () => {
-        const trigger = byId('nav-toggle'); trigger?.setAttribute('aria-expanded', 'false');
-        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-      });
-      // An open dialog serialized by history has no top-layer membership.
-      dialog.removeAttribute('open'); dialog.removeAttribute('data-closing');
-    });
     const containers = Array.from(document.querySelectorAll('[data-map]'));
     if (window.L) containers.forEach(mount);
     else if (containers.length) ensureLeaflet().then(() => containers.forEach(mount)).catch(() => {
@@ -459,6 +448,13 @@
     else if (action === 'load-more') loadMore();
     else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); button.textContent = visible ? 'Sembunyikan password' : 'Tampilkan password'; } }
   });
+  // "Kembali" steps back when the previous page is ours; otherwise its own link runs. Capture phase: before htmx.
+  document.addEventListener('click', event => {
+    const back = event.target.closest?.('a[data-action="back"]');
+    if (!back || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || !window.navigation?.canGoBack) return;
+    event.preventDefault(); event.stopPropagation(); window.history.back();
+  }, true);
+  if (navigator.serviceWorker) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   document.addEventListener('submit', event => { if (event.target.id === 'discovery-search') { event.preventDefault(); refresh(); } });
   document.addEventListener('input', event => {
     if (event.target.id === 'q') { const state = discovery(); if (state) schedule(state); }
@@ -539,7 +535,9 @@
   });
   document.addEventListener('htmx:historyRestore', () => init({ force: true }));
   document.addEventListener('htmx:sendError', () => toast('Koneksi terputus. Periksa koneksi dan coba lagi.', true));
-  window.addEventListener('resize', () => { for (const state of maps.values()) resize(state); if (window.matchMedia('(min-width: 960px)').matches) byId('nav-mobile')?.close(); });
+  // A boosted page that answers 4xx/5xx is not swapped in, so say something.
+  document.addEventListener('htmx:responseError', event => { if (event.detail.target?.id === 'page-shell') toast('Halaman tidak bisa dimuat. Coba lagi.', true); });
+  window.addEventListener('resize', () => { for (const state of maps.values()) resize(state); });
   function refresh() { const state = discovery(); if (state) load(state); }
   if (window.htmx) {
     // Only authored API form fragments accept 4xx/5xx. Never replace the shell
