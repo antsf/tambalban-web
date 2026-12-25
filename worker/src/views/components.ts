@@ -27,8 +27,8 @@ export const BOOST = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-s
 export function navLink(href: string, label: string, current: boolean | "true", logout = false): string {
   return `<a href="${esc(href)}" class="nav-link"${current ? ` aria-current="${current === true ? "page" : current}"` : ""}${logout ? ' hx-boost="false"' : ` ${BOOST}`}>${esc(label)}</a>`;
 }
-export function field(id: string, label: string, value: string, opts: { type?: string; placeholder?: string; required?: boolean; hint?: string; autocomplete?: string } = {}): string {
-  return `<div class="field"><label class="label" for="${esc(id)}">${esc(label)}</label>
+export function field(id: string, label: string, value: string, opts: { type?: string; placeholder?: string; required?: boolean; optional?: boolean; hint?: string; autocomplete?: string } = {}): string {
+  return `<div class="field"><label class="label" for="${esc(id)}">${esc(label)}${opts.optional ? ' <span class="optional">(opsional)</span>' : ""}</label>
     <input id="${esc(id)}" name="${esc(id)}" type="${esc(opts.type ?? "text")}" value="${esc(value)}" placeholder="${esc(opts.placeholder ?? "")}" class="input"${opts.required ? " required" : ""}${opts.autocomplete ? ` autocomplete="${esc(opts.autocomplete)}"` : ""}${opts.hint ? ` aria-describedby="${esc(id)}-hint"` : ""} />
     ${opts.hint ? `<p id="${esc(id)}-hint" class="field-hint">${esc(opts.hint)}</p>` : ""}</div>`;
 }

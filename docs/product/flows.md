@@ -70,13 +70,20 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 ## 3. Add a workshop (F4)
 
 1. `/submit`. Not logged in → login, then back to the form with nothing lost.
-2. Place the pin (map tap, **Pakai lokasi saya**, or address search). City and province fill in from
-   the pin and are shown read-only.
-3. If a published workshop is within 100 m: warning card with its name and **Ini bengkel yang sama**
-   (switches to F5 for that workshop) or **Bukan, lanjutkan**.
-4. Name (required), phone, WhatsApp, hours, services, photo (optional).
-5. Submit → row with `status = pending`, `source = user`. Confirmation: *"Terima kasih. Admin akan
-   memeriksa sebelum tampil di peta."* Link to *Kiriman saya*.
+2. Step 1, the pin: move the map until the pin is on the workshop (drag, tap, **Pakai lokasi saya**,
+   or an address search, which needs no dragging). A position counts only at street zoom.
+3. If a published workshop is within 100 m of the pin, it is named with its distance: **Ya, sama**
+   opens its page (reporting a change is F5), **Bukan, lanjut** continues. It is checked again on
+   **Lanjut**, so it cannot be skipped by being fast.
+4. Step 2, the details: photo first (*Foto dari seberang jalan supaya mudah dikenali*), then name,
+   address, phone with *Nomor ini juga WhatsApp*, hours and services. Only the name is required. City,
+   district and province come from the pin and are not typed; the street found there is shown above
+   the form. *Ubah* and the browser's Back return to the pin.
+5. Submit → row with `status = pending`, `source = user`, then `/profil`: *"Terima kasih. Admin akan
+   memeriksa sebelum tampil di peta."* The new entry is under *Kiriman saya* as *Sedang ditinjau*.
+
+What is typed is kept in memory while you move around the site and go Back; leaving the site or
+logging out clears it.
 
 ## 4. Suggest a change (F5)
 

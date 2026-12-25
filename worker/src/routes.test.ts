@@ -13,6 +13,7 @@ vi.mock("./lib/d1", () => ({
   fetchQueueD1: vi.fn(),
   fetchAdminWorkshopD1: vi.fn(),
   fetchNearbyPublishedD1: vi.fn(),
+  fetchOwnSubmissionsD1: vi.fn(async () => []),
   updateWorkshopD1: vi.fn(),
   unpublishWorkshopD1: vi.fn(),
   fetchVerifiedWorkshopsD1: vi.fn(),
@@ -370,12 +371,13 @@ describe("submissions", () => {
       {
         method: "POST",
         headers: { Cookie: cookie, "Content-Type": "application/json" },
-        body: JSON.stringify({ ...validSubmissionBody(), user_id: "someone-else" }),
+        body: JSON.stringify({ ...validSubmissionBody(), phone: "08123456", phone_is_whatsapp: "true", user_id: "someone-else" }),
       },
       env,
     );
     expect(res.status).toBe(200);
-    expect(d1.insertWorkshopD1).toHaveBeenCalledWith(env, FAKE_USER.id, expect.objectContaining({ name: "Tambal Ban Jaya" }));
+    expect(res.headers.get("HX-Redirect")).toBe("/profil?submitted=1");
+    expect(d1.insertWorkshopD1).toHaveBeenCalledWith(env, FAKE_USER.id, expect.objectContaining({ name: "Tambal Ban Jaya", whatsapp: "08123456" }));
   });
 
   it("forwards DB failures as 502 without leaking error text", async () => {
@@ -623,6 +625,35 @@ describe("installable web routes", () => {
     expect(await signedIn.text()).toContain(FAKE_USER.email);
     const fromLogin = await app.request("/login?next=/profil", { headers: { Cookie: loggedInCookie() } }, env);
     expect(fromLogin.headers.get("Location")).toBe("/profil");
+  });
+  it("shows Profil the session user's own workshops, never an id from the request", async () => {
+    vi.mocked(d1.fetchOwnSubmissionsD1).mockResolvedValue([{ id: UUID, name: "Ban <Jaya>", verified: 1 }, { id: OTHER_UUID, name: "Menunggu", verified: 0 }]);
+    const page = await (await app.request("/profil?submitted=1&user_id=someone-else", { headers: { Cookie: loggedInCookie() } }, env)).text();
+    expect(d1.fetchOwnSubmissionsD1).toHaveBeenLastCalledWith(env, FAKE_USER.id);
+    expect(page).toContain("Terima kasih. Admin akan memeriksa sebelum tampil di peta.");
+    expect(page).toContain(`href="/workshops/${UUID}"`);
+    expect(page).toContain("Ban &lt;Jaya&gt;");
+    expect(page).not.toContain(`href="/workshops/${OTHER_UUID}"`); // its page is not public yet
+    expect(page).toMatch(/Sudah tayang[\s\S]*Sedang ditinjau/);
+    vi.mocked(d1.fetchOwnSubmissionsD1).mockRejectedValue(new Error("D1 down"));
+    const failed = await app.request("/profil", { headers: { Cookie: loggedInCookie() } }, env);
+    expect(failed.status).toBe(200);
+    expect(await failed.text()).toContain("Kiriman belum bisa dimuat");
+  });
+  it("reverse geocodes a pin only for a contributor, rounded to about 100 m", async () => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ address: { road: "Jalan Contoh", city: "Bandung", state: "Jawa Barat" } }));
+    vi.mocked(d1.getSessionUser).mockResolvedValue(null);
+    expect((await app.request("/api/geocode/reverse?lat=-6.91234&lon=107.61234", {}, env)).status).toBe(401);
+    const headers = { Cookie: loggedInCookie() };
+    expect((await app.request("/api/geocode/reverse?lat=51.5&lon=0", { headers }, env)).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+    const res = await app.request("/api/geocode/reverse?lat=-6.912345&lon=107.612345", { headers }, env);
+    expect(await res.json()).toEqual({ label: "Jalan Contoh, Bandung", city: "Bandung", district: null, province: "Jawa Barat" });
+    const asked = new URL(String(upstream.mock.calls[0]![0]));
+    expect([asked.searchParams.get("lat"), asked.searchParams.get("lon")]).toEqual(["-6.912", "107.612"]);
+    upstream.mockRejectedValue(new Error("offline"));
+    expect((await app.request("/api/geocode/reverse?lat=-6.912&lon=107.612", { headers }, env)).status).toBe(502);
+    upstream.mockRestore();
   });
   it("redirects after sign-in to Profil or the add form, never to a client-chosen address", async () => {
     vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...FAKE_USER, password_hash: "hashed:rahasia123" } as never);

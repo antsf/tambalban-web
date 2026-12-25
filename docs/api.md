@@ -132,6 +132,32 @@ GET /api/geocode?q=Jalan+Sudirman+Jakarta
 
 ---
 
+### GET /api/geocode/reverse
+
+Signed-in contributors only, rate-limited. Names the area around the pin of the add-workshop form
+through Nominatim, which fills the new entry's city, district and province.
+
+**Rate limit:** 20 requests / 60 seconds / IP.
+
+**Query Parameters:** `lat`, `lon` (numbers, inside Indonesia). The server rounds both to 3 decimals
+(about 100 m) before asking Nominatim, and the browser already sends them rounded.
+
+**Example Response (200):**
+```json
+{ "label": "Jalan Radio Dalam, Jakarta Selatan", "city": "Jakarta Selatan", "district": "Kebayoran Baru", "province": "DKI Jakarta" }
+```
+
+| Status | Reason |
+|--------|--------|
+| 400 | Missing or outside Indonesia |
+| 401 | No contributor session |
+| 429 | Rate limit exceeded |
+| 502 | Nominatim unreachable or errored; the form still sends, without city and province |
+
+**Side effects:** None. The answer is cached (`private`, 1 hour).
+
+---
+
 ### POST /api/auth/register
 
 Public. Creates a contributor account in D1's `users` table. No email-confirmation step —
@@ -259,6 +285,7 @@ with `source='user'`, `verified=false` — **invisible to the public** until an 
 | `lat`, `lon` | number | required, **Indonesia bounds**: lat -11..6, lon 95..141 |
 | `address`, `city`, `province`, `district`, `phone`, `whatsapp`, `website`, `instagram`, `opening_hours` | string | optional |
 | `image_url` | string | optional, must be an http(s) URL |
+| `phone_is_whatsapp` | boolean | optional; when set, `phone` is also saved as `whatsapp` |
 | `motorcycle_tyres`, `car_tyres`, `truck_tyres`, `tubeless_repair`, `vulcanizer`, `balancing`, `spooring`, `roadside_service` | boolean | optional, default `false` |
 
 `website` and `image_url` are rejected if they aren't plain `http://`/`https://` URLs (e.g. a
@@ -280,8 +307,7 @@ POST /api/submissions
 ```
 
 **Response:** HTML fragment.
-- Success: 200, `HX-Redirect: /?submitted=1`, success toast stating the submission is queued
-  for admin review.
+- Success: 200, `HX-Redirect: /profil?submitted=1`, where a notice says the entry waits for review.
 - Failure: HTML error toast.
 
 **Error Responses:**

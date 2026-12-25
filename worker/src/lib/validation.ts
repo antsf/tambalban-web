@@ -65,6 +65,9 @@ const outsideMessage = { message: "Lokasi di luar batas wilayah Indonesia", path
 
 export const submissionSchema = workshopFields.refine(insideIndonesia, outsideMessage);
 
+/** A pin to reverse geocode (the add form). */
+export const pointSchema = z.object({ lat: z.coerce.number(), lon: z.coerce.number() }).refine(insideIndonesia, outsideMessage);
+
 /** The admin's edit form: a submission's rules. The photo can only be kept or removed, never set. */
 export const adminEditSchema = workshopFields
   .omit({ image_url: true })

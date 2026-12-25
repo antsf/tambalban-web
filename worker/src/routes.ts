@@ -9,11 +9,13 @@ import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
+import { areaFrom } from "./lib/area";
 import { securityHeaders } from "./lib/security";
 import {
   submissionSchema,
   loginSchema,
   geocodeSchema,
+  pointSchema,
   adminLoginSchema,
   bboxSchema,
   adminDataViewSchema,
@@ -99,8 +101,7 @@ async function getSession(c: Context<{ Bindings: Env }>): Promise<SessionState> 
 
 app.get("/", async (c) => {
   const s = await getSession(c);
-  const flash = c.req.query("submitted") === "1" ? successToast("Kiriman diterima. Menunggu peninjauan admin.") : "";
-  return c.html(homePage({ email: s.email, admin: s.admin }, flash));
+  return c.html(homePage({ email: s.email, admin: s.admin }));
 });
 
 app.get("/workshops/:id", async (c) => {
@@ -178,7 +179,9 @@ app.get("/daftar/hasil", async (c) => {
 app.get("/profil", async (c) => {
   const user = await getD1SessionUser(c);
   if (!user) return c.redirect("/login?next=/profil");
-  return c.html(profilPage(user, await requireAdmin(c)));
+  // The id comes from the session only. A failed read shows on the page instead of taking the menu down with it.
+  const submissions = await d1.fetchOwnSubmissionsD1(c.env, user.id).catch(() => null);
+  return c.html(profilPage(user, await requireAdmin(c), submissions, c.req.query("submitted") === "1"));
 });
 
 // ---------- installable web app ----------
@@ -321,6 +324,9 @@ app.get("/api/workshops", async (c) => {
   }
 });
 
+/** Nominatim's usage policy asks for a User-Agent that names the app. */
+const nominatimHeaders = (env: Env) => ({ "User-Agent": env.NOMINATIM_USER_AGENT ?? "tambalban-web/0.1", Accept: "application/json" });
+
 /**
  * GET /api/geocode
  *
@@ -347,18 +353,52 @@ app.get("/api/geocode", async (c) => {
   url.searchParams.set("limit", "5");
   url.searchParams.set("q", q);
   try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": c.env.NOMINATIM_USER_AGENT ?? "tambalban-web/0.1",
-        Accept: "application/json",
-      },
-    });
+    const res = await fetch(url, { headers: nominatimHeaders(c.env) });
     if (!res.ok) return c.json({ error: "Gagal geocode" }, 502);
     const data = (await res.json()) as Array<{ lat: string; lon: string; display_name?: string }>;
     c.header("Cache-Control", "public, max-age=300, s-maxage=600");
     return c.json(data.map((r) => ({ lat: Number(r.lat), lon: Number(r.lon), display_name: r.display_name ?? null })));
   } catch {
     return c.json({ error: "Gagal geocode" }, 502);
+  }
+});
+
+/**
+ * GET /api/geocode/reverse
+ *
+ * Signed-in contributors only: the area under the pin on the add form (spec F4). The point is rounded
+ * to about 100 m before it leaves for Nominatim (spec 7), and the answer is cached for that spot.
+ *
+ * @query lat,lon - Required, inside Indonesia.
+ * @returns 200 - { label, city, district, province }, each a string or null
+ * @returns 400 - { error } - point missing or outside Indonesia
+ * @returns 401 - { error } - no contributor session
+ * @returns 429 - { error } - rate limit (20/60s/IP)
+ * @returns 502 - { error } - Nominatim unreachable/erroring
+ * @sideeffect None
+ */
+app.get("/api/geocode/reverse", async (c) => {
+  if (!rateLimit(`rev:${clientIp(c.req.raw)}`, 20)) return c.json({ error: "Terlalu banyak permintaan" }, 429);
+  if (!(await getD1SessionUser(c))) return c.json({ error: "Harus masuk dulu" }, 401);
+  const parsed = pointSchema.safeParse(c.req.query());
+  if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.search = new URLSearchParams({
+    format: "jsonv2",
+    zoom: "18",
+    addressdetails: "1",
+    "accept-language": "id",
+    lat: parsed.data.lat.toFixed(3),
+    lon: parsed.data.lon.toFixed(3),
+  }).toString();
+  try {
+    const res = await fetch(url, { headers: nominatimHeaders(c.env), cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!res.ok) return c.json({ error: "Gagal mencari wilayah" }, 502);
+    const data = (await res.json()) as { address?: Record<string, string> };
+    c.header("Cache-Control", "private, max-age=3600");
+    return c.json(areaFrom(data.address));
+  } catch {
+    return c.json({ error: "Gagal mencari wilayah" }, 502);
   }
 });
 
@@ -517,7 +557,7 @@ app.post("/api/upload", async (c) => {
  * directly instead of relying on a DB-side trigger like the old Postgres schema did.
  *
  * @body submissionSchema - name, lat/lon (Indonesia bounds), optional fields, 8 service booleans
- * @returns 200 - HTML toast; HX-Redirect: /?submitted=1
+ * @returns 200 - HTML toast; HX-Redirect: /profil?submitted=1
  * @returns 400 - HTML error toast - malformed JSON or Zod validation failure
  * @returns 401 - HTML error toast - no contributor session
  * @returns 429 - HTML error toast - rate limit (5/60s/IP)
@@ -541,12 +581,14 @@ app.post("/api/submissions", async (c) => {
   const parsed = submissionSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Input tidak valid"), 400);
 
+  // "Nomor ini juga WhatsApp" on the web form; API clients keep sending `whatsapp` themselves.
+  const whatsapp = (body as Record<string, unknown>).phone_is_whatsapp ? parsed.data.phone : parsed.data.whatsapp;
   try {
-    await d1.insertWorkshopD1(c.env, user.id, parsed.data);
+    await d1.insertWorkshopD1(c.env, user.id, { ...parsed.data, whatsapp });
   } catch {
     return c.html(errorToast("Gagal menyimpan kiriman. Coba lagi nanti."), 502);
   }
-  c.header("HX-Redirect", "/?submitted=1");
+  c.header("HX-Redirect", "/profil?submitted=1");
   return c.html(successToast("Kiriman diterima. Menunggu peninjauan admin."));
 });
 

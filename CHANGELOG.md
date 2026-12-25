@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- *Tambah* has two steps. Put the pin on the workshop (a published one within 100 m is named with its
+  distance: *Ya, sama* opens it, *Bukan, lanjut* continues), then fill in the details, photo first;
+  only the name is required, and one tick saves the phone number as WhatsApp too. City, district and
+  province come from the pin (`GET /api/geocode/reverse`).
+- *Kiriman saya* on Profil: your entries, *Sedang ditinjau* or *Sudah tayang*. Sending one ends there.
 - Search as you type on the map: name, address or area, with distances. The address or city lookup
   runs only when pressed. Nothing found offers the nearest ones, that lookup, or adding the workshop
   with its name filled in. On phones searching takes the whole screen.
@@ -33,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- Searching an address while adding a workshop moves the pin but no longer fills in *Alamat*.
 - New workshop page: the photo on top with the map below, or the map on top; *Telepon* and *Rute*
   stick to the bottom (*Rute* in yellow when there is no number); only filled details, with *Salin
   alamat* under a street address; how many of six details are filled and which are missing; the data
@@ -58,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are labelled in Indonesian, and the list comes before the map in reading order.
 
 ### Fixed
+- A half-filled add form was lost when going Back in the browser.
+- At large text sizes the map credit covered the zoom buttons, and a focused field could hide behind
+  the bottom bar.
 - The review queue showed neither the photo nor the services of a submission before publishing.
 - Admin filter fields hid the keyboard focus ring behind a near-invisible tint.
 - *Cari di sekitar saya* sent the map area centred on the exact position; it is now centred on the

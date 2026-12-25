@@ -1,8 +1,8 @@
 import { esc, layout, errorToast, field, checkbox } from "./layout";
-import { BOOST, backLink, button, icon, pageHeading, playBadge, storedPhoto } from "./components";
+import { BOOST, backLink, button, icon, notice, pageHeading, playBadge, storedPhoto } from "./components";
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
-import type { ListFilter } from "../lib/d1";
+import type { ListFilter, OwnSubmissionRow } from "../lib/d1";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -26,15 +26,20 @@ const ROUTE_ICON = icon('<path d="M9 19v-7a3 3 0 0 1 3-3h7"/><path d="m15 5 4 4-
 const CHEVRON_ICON = icon('<path d="m9 5 7 7-7 7"/>');
 const PIN_ICON = icon('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>');
 const PLUS_ICON = icon('<path d="M12 5v14M5 12h14"/>');
+const BACK_ICON = icon('<path d="M15 5l-7 7 7 7"/>', 24);
+const CAMERA_ICON = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 28);
+const ADD_ICON = icon('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>');
+const DOWNLOAD_ICON = icon('<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>');
+const SHIELD_ICON = icon('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>');
+const LOGOUT_ICON = icon('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>');
 const cityChips = () => `<div class="city-chips" role="group" aria-label="Pilih kota">${CITY_SHORTCUTS.map(([city, lat, lon]) => `<button type="button" class="chip" data-action="city" data-city="${city}" data-lat="${lat}" data-lon="${lon}">${city}</button>`).join("")}</div>`;
 const filled = (value: string | null | undefined): value is string => !!value?.trim();
 
 // Phones: map above, panel below. From 960px: panel on the left. ui.js switches data-view (intro, results, where).
-export function homePage(session: { email: string | null; admin: boolean } = { email: null, admin: false }, flash = ""): string {
+export function homePage(session: { email: string | null; admin: boolean } = { email: null, admin: false }): string {
   const body = `
     <div class="discovery" data-view="intro">
       <div class="sheet-col">
-        ${flash}
         <div class="panel-head">
           <p class="panel-brand"><img src="/icon.svg" width="24" height="24" alt="" />TambalBan</p>
           <h1>Ban bocor?</h1>
@@ -234,70 +239,63 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
   }
   const err = error ? errorToast(error) : "";
   const services = SERVICE_LABELS.map(([k, label]) => checkbox(k, label, false)).join("");
+  const hidden = (id: string) => `<input type="hidden" id="${id}" name="${id}" />`;
+  // Two steps on a phone (data-step, switched by ui.js), side by side from 960px. The pin is the map's centre.
   const body = `
-    <div class="mx-auto max-w-2xl">
-      ${backLink()}
-      <h1 class="font-disp tracking-tight mb-1 text-xl font-semibold">Tambah bengkel</h1>
-      <p class="mb-6 text-sm text-brand-textSecondary">Masuk sebagai <span class="font-medium text-brand-onSurface">${esc(loggedInEmail)}</span>. Kiriman jadi <b>terverifikasi</b> setelah ditinjau admin.</p>
-      ${err}
-      <div class="card form-card">
-        <div>
-          <label class="mb-1 block text-sm font-medium text-brand-onSurface">1. Titik lokasi di peta</label>
-          <div id="pick" data-map="picker" role="region" aria-label="Peta pemilih lokasi" class="h-64 w-full overflow-hidden rounded-xl border border-brand-divider bg-brand-surfaceContainerLow"></div>
-          <p id="pick-note" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary">Klik peta untuk menandai lokasi, cari alamat, atau pakai lokasi Anda.</p>
-          <button type="button" data-action="locate" class="btn mt-2" data-variant="outline">
-            Pakai lokasi saya
-          </button>
+    <div class="add-flow" data-step="1">
+      <div class="add-form">
+        <header class="add-head">
+          ${backLink("/daftar")}
+          <button type="button" class="page-back step-back" data-action="step-back">${BACK_ICON}<span>Kembali</span></button>
+          <h1 id="add-title" tabindex="-1">Tambah bengkel</h1>
+          <span id="add-count" class="add-count">1 dari 2</span>
+        </header>
+        ${err}
+        <div class="add-search">
+          <label for="addr" class="sr-only">Cari alamat atau nama jalan</label>
+          <input id="addr" type="search" class="input" placeholder="Cari alamat atau nama jalan" autocomplete="off" />
+          <button type="button" class="btn" data-variant="outline" data-action="geocode">Cari</button>
+          <p id="geocode-msg" aria-live="polite"></p>
         </div>
-        <div>
-          <label for="addr" class="mb-1 block text-sm font-medium text-brand-onSurface">2. Cari alamat</label>
-          <div class="flex gap-2">
-            <input id="addr" type="text" placeholder="Alamat / nama jalan / kota…"
-              class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
-            <button type="button" data-action="geocode" class="btn shrink-0" data-variant="outline">Cari</button>
+        <section class="add-where" aria-labelledby="where-title">
+          <h2 id="where-title" tabindex="-1">Bengkelnya di sini?</h2>
+          <p id="pick-note" aria-live="polite">Geser peta sampai pin tepat di bengkel.</p>
+          <div id="duplicate" role="status"></div>
+          <div id="add-actions" class="add-actions action-bar">
+            <a id="duplicate-same" class="btn" data-variant="outline" hidden>Ya, sama</a>
+            <button type="button" class="btn" data-variant="primary" data-action="step-next">Lanjut</button>
           </div>
-          <p id="geocode-msg" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary"></p>
-        </div>
-        <form hx-post="/api/submissions" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label for="lat" class="mb-1 block text-sm font-medium text-brand-onSurface">Latitude</label>
-              <input id="lat" name="lat" type="number" step="any" min="-11" max="6" required
-                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
-            </div>
-            <div>
-              <label for="lon" class="mb-1 block text-sm font-medium text-brand-onSurface">Longitude</label>
-              <input id="lon" name="lon" type="number" step="any" min="95" max="141" required
-                class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
-            </div>
-          </div>
-          <input type="hidden" id="image_url" name="image_url" />
+        </section>
+        <form class="add-data" hx-post="/api/submissions" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+          <p class="pin-chip">${PIN_ICON}<span id="pin-label">Pin di titik yang dipilih</span><button type="button" class="link-button" data-action="step-back">Ubah</button></p>
+          ${["lat", "lon", "city", "district", "province", "image_url"].map(hidden).join("")}
           <div class="sr-only" aria-hidden="true">
             <label for="hp_company">Nama perusahaan</label>
             <input id="hp_company" name="hp_company" type="text" tabindex="-1" autocomplete="off" />
           </div>
-          ${field("name", "Nama bengkel", name, { placeholder: "Tambal Ban Jaya", required: true, autocomplete: "organization" })}
-          ${field("address", "Alamat", "", { placeholder: "Jl. Contoh No. 1", autocomplete: "street-address" })}
-          <div class="grid gap-4 sm:grid-cols-2">
-            ${field("city", "Kota / Kabupaten", "", { autocomplete: "address-level2" })}
-            ${field("province", "Provinsi", "", { autocomplete: "address-level1" })}
-            ${field("district", "Kecamatan", "")}
-            ${field("phone", "No. telepon", "", { type: "tel", autocomplete: "tel" })}
-            ${field("whatsapp", "WhatsApp", "", { type: "tel", hint: "Format 08xx (tanpa spasi).", autocomplete: "tel" })}
-            ${field("opening_hours", "Jam buka", "", { placeholder: "07:00–21:00 / 24 jam" })}
+          <div class="field">
+            <span class="label">Foto <span class="optional">(opsional)</span></span>
+            <label class="photo-drop">
+              <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" />
+              ${CAMERA_ICON}<span><strong>Pilih foto</strong><span>Foto dari seberang jalan supaya mudah dikenali</span></span>
+            </label>
+            <p id="photo-status" role="status" class="field-hint"></p>
           </div>
+          ${field("name", "Nama bengkel", name, { placeholder: "Contoh: Tambal Ban Jaya", required: true, autocomplete: "organization" })}
+          ${field("address", "Alamat", "", { placeholder: "Contoh: Jl. Radio Dalam No. 1", optional: true, autocomplete: "street-address" })}
           <div>
-            <p class="mb-2 text-sm font-medium text-brand-onSurface">Layanan tersedia</p>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">${services}</div>
+            ${field("phone", "Telepon", "", { type: "tel", placeholder: "08xx", optional: true, autocomplete: "tel" })}
+            ${checkbox("phone_is_whatsapp", "Nomor ini juga WhatsApp", false)}
           </div>
-          <div>
-            <label for="photo" class="mb-1 block text-sm font-medium text-brand-onSurface">Foto bengkel (opsional)</label>
-            <input id="photo" type="file" accept="image/jpeg,image/png,image/webp"
-              class="w-full text-sm text-brand-onSurfaceVariant file:mr-3 file:rounded-lg file:border-0 file:bg-brand-surfaceContainerLow file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-onSurface hover:file:bg-brand-divider" />
-            <p id="photo-status" class="mt-1 text-xs text-brand-textSecondary"></p>
-          </div>
-          <div class="action-bar">${button("Kirim untuk ditinjau", { type: "submit", className: "full-width" })}</div>
+          ${field("opening_hours", "Jam buka", "", { placeholder: "Contoh: 07.00–21.00 atau 24 jam", optional: true })}
+          <fieldset class="add-services"><legend>Layanan</legend><div>${services}</div></fieldset>
+          <div class="action-bar"><p>Tampil di peta setelah diperiksa admin.</p>${button("Kirim untuk ditinjau", { type: "submit", className: "full-width" })}</div>
         </form>
+      </div>
+      <div class="add-map">
+        <div id="pick" data-map="drop" role="region" aria-label="Peta lokasi bengkel baru"></div>
+        <svg class="center-pin" aria-hidden="true" width="48" height="60" viewBox="0 0 48 60"><path d="M24 58S44 36 44 22A20 20 0 0 0 4 22c0 14 20 36 20 36z"/><circle cx="24" cy="22" r="7"/></svg>
+        <button type="button" class="map-locate" data-action="locate" aria-label="Pakai lokasi saya">${LOCATE_ICON}</button>
       </div>
     </div>`;
   return layout({ title: "Tambah bengkel", active: "submit", admin: isAdmin, user: loggedInEmail ?? undefined, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
@@ -379,20 +377,31 @@ export function daftarPage(list: ListFilter, result: ListResult, session: PageSe
   return layout({ title: "Daftar bengkel", active: "daftar", admin: session.admin, user: session.email ?? undefined, canonical: `${SITE_URL}/daftar`, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
-/** Signed-in contributors only. "Kiriman saya" arrives with Tahap 5. */
-export function profilPage(user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean): string {
+/** Signed-in contributors only. `submissions` is null when they could not be read. */
+export function profilPage(user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean, submissions: OwnSubmissionRow[] | null = [], justSent = false): string {
   const name = user.full_name?.trim() || user.username?.trim() || "";
+  const row = (w: OwnSubmissionRow) => {
+    const inside = `<span class="kiriman-name">${esc(w.name)}</span><span class="status${w.verified ? " is-live" : ""}">${w.verified ? "Sudah tayang" : "Sedang ditinjau"}</span>`;
+    // A waiting workshop has no public page yet, so its row is not a link.
+    return w.verified ? `<li><a href="/workshops/${esc(w.id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
+  };
+  const mine = submissions === null ? "<p>Kiriman belum bisa dimuat. Coba muat ulang halaman.</p>"
+    : submissions.length ? `<ul>${submissions.map(row).join("")}</ul>`
+    : "<p>Belum ada kiriman. Bengkel yang kamu tambahkan muncul di sini.</p>";
+  const chevron = `<span class="profil-next" aria-hidden="true">›</span>`;
   const body = `
     <div class="profil-page">
       <header class="profil-head">
         <span class="avatar" aria-hidden="true">${esc([...(name || user.email)][0]!.toUpperCase())}</span>
         <div><h1>${esc(name || "Profil")}</h1><p>${esc(user.email)}</p></div>
       </header>
+      ${justSent ? notice("Terima kasih. Admin akan memeriksa sebelum tampil di peta.", "success") : ""}
+      <section class="kiriman" aria-labelledby="kiriman-title"><h2 id="kiriman-title">Kiriman saya</h2>${mine}</section>
       <ul class="profil-menu">
-        <li><a href="/submit" ${BOOST}>Tambah bengkel<span aria-hidden="true">›</span></a></li>
-        <li class="profil-app"><span><strong>Aplikasi Android</strong>Unduh ke HP kamu</span>${playBadge()}</li>
-        ${isAdmin ? `<li><a href="/admin" ${BOOST}>Halaman admin<span aria-hidden="true">›</span></a></li>` : ""}
-        <li><a href="/api/auth/logout" hx-boost="false">Keluar</a></li>
+        <li><a href="/submit" ${BOOST}>${ADD_ICON}Tambah bengkel${chevron}</a></li>
+        <li class="profil-app">${DOWNLOAD_ICON}<span><strong>Aplikasi Android</strong>Unduh ke HP kamu</span>${playBadge()}</li>
+        ${isAdmin ? `<li><a href="/admin" ${BOOST}>${SHIELD_ICON}Halaman admin${chevron}</a></li>` : ""}
+        <li><a href="/api/auth/logout" hx-boost="false">${LOGOUT_ICON}Keluar</a></li>
       </ul>
     </div>`;
   return layout({ title: "Profil", active: "profil", admin: isAdmin, user: user.email, bodyClass: "flex min-h-screen flex-col" }, body);

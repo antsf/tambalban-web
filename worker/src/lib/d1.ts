@@ -283,6 +283,20 @@ export async function listPublishedD1(env: Env, f: ListFilter, limit = 50): Prom
   return results;
 }
 
+export interface OwnSubmissionRow {
+  id: string;
+  name: string;
+  verified: number;
+}
+
+/** A contributor's own workshops for Profil, newest first. `userId` comes from the session, never a request. */
+export async function fetchOwnSubmissionsD1(env: Env, userId: string): Promise<OwnSubmissionRow[]> {
+  const { results } = await env.DB.prepare("SELECT id, name, verified FROM tambal_ban WHERE user_id = ? ORDER BY created_at DESC LIMIT 100")
+    .bind(userId)
+    .all<OwnSubmissionRow>();
+  return results;
+}
+
 /** Read-only, public. Same verified=1 gate as fetchVerifiedWorkshopsD1. */
 export async function fetchWorkshopByIdD1(env: Env, id: string): Promise<WorkshopRowD1 | null> {
   const row = await env.DB.prepare(`SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE id = ? AND verified = 1`)
