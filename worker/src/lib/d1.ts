@@ -242,6 +242,17 @@ export interface ListFilter {
   near?: [number, number];
 }
 
+/** `%word%` within D1's 50-byte LIKE limit: escapes count, and no character is cut in half. */
+function containsPattern(word: string): string {
+  let body = "";
+  for (const char of word) {
+    const next = body + (/[%_\\]/.test(char) ? `\\${char}` : char);
+    if (new TextEncoder().encode(next).length > 48) break;
+    body = next;
+  }
+  return `%${body}%`;
+}
+
 /**
  * The /daftar page. Kept apart from the query /api/v2 uses, so Android responses never move.
  * Every word must match the name, address or area; one row past `limit` says there is more.
@@ -253,7 +264,7 @@ export async function listPublishedD1(env: Env, f: ListFilter, limit = 50): Prom
   // "Jalan" and "Jl." are written both ways, so they cannot narrow a search on their own.
   const telling = words.filter((word) => !/^(jl\.?|jalan)$/i.test(word));
   for (const word of (telling.length ? telling : words).slice(0, 8)) {
-    const like = `%${word.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    const like = containsPattern(word);
     where.push("(name LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR district LIKE ? ESCAPE '\\')");
     params.push(like, like, like, like);
   }

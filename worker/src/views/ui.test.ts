@@ -264,7 +264,7 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
     setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: window.requestAnimationFrame,
     ResizeObserver: class { observe() {} disconnect() {} },
   });
-  return { state, nodes, maps, formFields, forms, groups, window, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body, preventDefault() {}, stopPropagation() {} }); } };
+  return { state, nodes, maps, formFields, forms, groups, window, node, event(name: string, detail: any, extra: object = {}) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body, preventDefault() {}, stopPropagation() {}, ...extra }); } };
 }
 
 describe("swap/history/Leaflet lifecycle", () => {
@@ -681,7 +681,7 @@ describe("workshop page", () => {
 
   it("shows only what is filled, then names the gaps once", () => {
     const html = workshopDetailPage(bare);
-    expect(html).toContain("<strong>Belum ada data:</strong> alamat, telepon, jam buka, dan layanan.");
+    expect(html).toContain("<strong>Data terisi 0 dari 6.</strong> Belum ada data: alamat, telepon, WhatsApp, jam buka, layanan, dan foto.");
     expect(html).not.toContain("<dl");
     expect(html).toContain("Sumber: OpenStreetMap");
     expect(html).toContain('<a href="/" class="nav-link" aria-current="true"');
@@ -697,9 +697,9 @@ describe("workshop page", () => {
     expect(html).toContain('href="https://wa.me/62813999"');
     expect(html).toContain("Rute</a>");
     expect(html).not.toContain("Tunjukkan rute");
-    expect(html).toContain("<dt>Alamat</dt><dd>Jalan Radio Dalam, Jakarta Selatan</dd>");
+    expect(html).toContain("<dt>Alamat</dt><dd>Jalan Radio Dalam, Jakarta Selatan<button");
     expect(html).toContain("Sumber: kontributor");
-    expect(html).not.toContain("Belum ada data");
+    expect(html).toContain("<strong>Data terisi 5 dari 6.</strong> Belum ada data: foto.");
   });
   it("puts a stored photo on top, ignores a foreign one and keeps a map either way", () => {
     const photo = workshopDetailPage({ ...bare, image_url: "/images/workshops/a.webp" });
@@ -707,6 +707,23 @@ describe("workshop page", () => {
     expect(photo).toContain('data-map="detail"');
     expect(workshopDetailPage({ ...bare, image_url: "https://evil.example/x.jpg" })).not.toContain('<img src="https://evil');
     expect(workshopDetailPage(bare)).toContain('class="detail-page" data-lat="-6.25"');
+  });
+  it("names a photo in JSON-LD only when the page may show it, as a full address", () => {
+    const image = (image_url: string) => workshopDetailPage({ ...bare, image_url }).match(/"image":"([^"]*)"/)?.[1];
+    expect(image("/images/workshops/a.webp")).toBe("https://tambalban.dpdns.org/images/workshops/a.webp");
+    expect(image("https://evil.example/x.jpg")).toBeUndefined();
+  });
+  it("offers to copy a street address, hidden until the script can do it", () => {
+    const html = workshopDetailPage({ ...bare, address: 'Jalan "Radio" Dalam', city: "Jakarta Selatan" });
+    expect(html).toContain('data-action="copy-address" data-address="Jalan &quot;Radio&quot; Dalam, Jakarta Selatan" hidden>Salin alamat</button>');
+    // An area alone is not an address worth copying.
+    expect(workshopDetailPage({ ...bare, city: "Jakarta Selatan" })).not.toContain("copy-address");
+  });
+  it("shows how much of the six details is filled, with a bar only for the eyes", () => {
+    const full = workshopDetailPage({ ...bare, address: "Jalan Radio Dalam", phone: "0812", whatsapp: "0813", opening_hours: "24 jam", motorcycle_tyres: true, image_url: "/images/workshops/a.webp" });
+    expect(full).toContain('<div class="detail-missing is-complete"><p><strong>Data terisi 6 dari 6.</strong></p><progress max="6" value="6" aria-hidden="true"></progress></div>');
+    expect(full).not.toContain("Belum ada data");
+    expect(workshopDetailPage(bare)).toContain('<progress max="6" value="0" aria-hidden="true">');
   });
   it("cannot be broken out of the JSON-LD script by contributor text", () => {
     const html = workshopDetailPage({ ...bare, name: "</script><script>alert(1)</script>" });
@@ -716,27 +733,81 @@ describe("workshop page", () => {
   });
 });
 
+describe("Kembali on a workshop page", () => {
+  it("goes back to the list it names, and only then, without the Navigation API", () => {
+    for (const fromList of [true, false]) {
+      const h = clientHarness();
+      let backs = 0;
+      h.window.history = { back: () => { backs++; } };
+      const label = h.node("label");
+      const link = h.node("back"); link.querySelector = (selector: string) => selector === "span" ? label : null;
+      const page = h.node("detail"); page.dataset = { lat: "-6.2452", lon: "106.7993214" };
+      link.closest = (selector: string) => selector === "[data-from-list]" && page.dataset.fromList ? page : null;
+      page.querySelector = (selector: string) => selector === ".page-back" ? link : selector === ".page-back span" ? label : null;
+      const tapped = (match: string, element: unknown) => ({ elt: { closest: (selector: string) => selector === match ? element : null } });
+      if (fromList) h.event("click", tapped('a[href^="/workshops/"]', { closest: () => ({ querySelectorAll: () => [1, 2, 3] }) }));
+      h.forms.set(".detail-page[data-lat]", page);
+      h.window.TambalBanUI.init();
+      expect(label.textContent).toBe(fromList ? "Kembali ke 3 bengkel" : "");
+      h.event("click", tapped('a[data-action="back"]', link), { button: 0 });
+      expect(backs).toBe(fromList ? 1 : 0); // otherwise the link's own address opens
+      // A workshop page reached some other way does not inherit the count.
+      const other = h.node("detail-2"); other.dataset = { lat: "-6.2452", lon: "106.7993214" };
+      other.querySelector = () => null;
+      h.forms.set(".detail-page[data-lat]", other);
+      h.window.TambalBanUI.init();
+      expect(other.dataset.fromList).toBeUndefined();
+    }
+  });
+});
+
+describe("copying the address", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  it.each([["Alamat disalin.", true], ["Alamat tidak bisa disalin", false]])("says %s", async (message, works) => {
+    const copied: string[] = [];
+    const h = clientHarness({ navigator: { clipboard: { writeText: async (text: string) => { if (!works) throw new Error("denied"); copied.push(text); } } } });
+    h.nodes.set("toast", h.node("toast"));
+    const button = h.node("copy"); button.hidden = true; button.dataset = { action: "copy-address", address: "Jalan Radio Dalam" };
+    const page = h.node("detail"); page.dataset = { lat: "-6.2452", lon: "106.7993214" };
+    page.querySelector = (selector: string) => selector === '[data-action="copy-address"]' ? button : null;
+    h.forms.set(".detail-page[data-lat]", page);
+    h.window.TambalBanUI.init();
+    expect(button.hidden).toBe(false);
+    h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? button : null } });
+    await tick();
+    expect(h.nodes.get("toast").innerHTML).toContain(message);
+    expect(copied).toEqual(works ? ["Jalan Radio Dalam"] : []);
+  });
+});
+
 describe("list screen script", () => {
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  function listScreen(permission = "granted", restored = false) {
+  const CITY = { action: "city", city: "Surabaya", lat: "-7.2575", lon: "112.7521" };
+  function listScreen(permission = "granted", restored = false, slowGps = false) {
     const asked: number[] = [];
+    const answers: Array<() => void> = [];
     const h = clientHarness({ navigator: {
       permissions: { query: async () => ({ state: permission }) },
-      geolocation: { getCurrentPosition: (ok: any) => { asked.push(1); ok({ coords: { latitude: -6.2443871, longitude: 106.7993214 } }); } },
+      geolocation: { getCurrentPosition: (ok: any) => {
+        asked.push(1);
+        const answer = () => ok({ coords: { latitude: -6.2443871, longitude: 106.7993214 } });
+        if (slowGps) answers.push(answer); else answer();
+      } },
     } });
     for (const id of ["daftar-q", "daftar-summary", "daftar-clear", "near-me", "list-retry"]) h.nodes.set(id, h.node(id));
     const root = h.node("daftar"); const results = h.node("daftar-results");
     h.nodes.set("daftar", root); h.nodes.set("daftar-results", results);
     // Two rows as the server sends them: the nearer one second.
-    const order: string[] = [];
+    const dom: any[] = [];
     const list = h.node("list"); list.dataset = { near: "", summary: "2 bengkel cocok." };
-    const parent = { append: (row: any) => order.push(row.id) };
+    const parent = { append: (row: any) => { dom.splice(dom.indexOf(row), 1); dom.push(row); } };
     const posts: any[] = [];
     const rows = ([["far", "-6.2466"], ["near", "-6.2452"]] as const).map(([id, lat]) => {
       const post = h.node(`patok-${id}`); post.replaceChildren = function () { this.innerHTML = ""; }; posts.push(post);
       return Object.assign(h.node(id), { dataset: { lat, lon: "106.7993214" }, querySelector: () => post, parentElement: parent });
     });
-    list.querySelectorAll = () => rows;
+    dom.push(...rows);
+    list.querySelectorAll = () => [...dom];
     const filters = h.node("filters");
     let answered = restored;
     root.querySelector = (selector: string) => selector === ".daftar-list" && answered ? list : selector === ".daftar-filters" ? filters : null;
@@ -744,26 +815,59 @@ describe("list screen script", () => {
       const values: Record<string, string> = { "aria-pressed": "false" };
       return Object.assign(h.node(name), { dataset: { filter: name }, getAttribute: (key: string) => values[key], setAttribute: (key: string, value: string) => { values[key] = value; } });
     });
-    h.groups.set("#daftar [data-filter]", chips); h.groups.set(".patok", posts);
+    h.groups.set("#daftar [data-filter]", chips); h.groups.set(".patok", posts); h.groups.set(".daftar-list", [list]);
     const answer = async () => { answered = true; h.state.requests.at(-1).resolve({ ok: true, text: async () => "<div></div>" }); await tick(); };
     const press = (index: number) => h.event("click", { elt: { closest: (selector: string) => selector === "[data-filter]" ? chips[index] : null } });
+    const tap = (dataset: Record<string, string>) => h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? { dataset, closest: () => null } : null } });
+    const type = (value: string) => { h.nodes.get("daftar-q").value = value; h.event("input", { elt: { id: "daftar-q", value } }); };
+    const shown = () => dom.map(row => row.id);
     h.window.TambalBanUI.init();
-    return { h, asked, answer, press, chips, order, posts, filters, summary: () => h.nodes.get("daftar-summary").textContent as string };
+    return { h, asked, answers, answer, press, tap, type, chips, shown, posts, filters, summary: () => h.nodes.get("daftar-summary").textContent as string };
   }
 
   it("sorts by the exact position when allowed, sending only a rounded one", async () => {
-    const { h, asked, answer, order, posts, filters, summary } = listScreen();
+    const { h, asked, answer, shown, posts, filters, summary } = listScreen();
     await tick();
     expect(asked).toHaveLength(1);
     expect(h.state.requests.at(-1).url).toBe("/daftar/hasil?dekat=-6.244%2C106.799");
     await answer();
-    expect(order).toEqual(["near", "far"]);
+    expect(shown()).toEqual(["near", "far"]);
     expect(posts[1].innerHTML).toBe("<b>90</b><small>m</small>");
     expect(summary()).toBe("2 bengkel dalam 300 m, dari yang terdekat.");
     expect(filters.hidden).toBe(false);
-    // HTMX snapshots the page into localStorage: no distances go with it.
+    // HTMX snapshots the page into localStorage: nothing measured from the visitor goes with it.
     h.event("htmx:beforeHistorySave", {});
     expect(posts.map(post => post.innerHTML)).toEqual(["", ""]);
+    expect(summary()).toBe("2 bengkel cocok.");
+    expect(shown()).toEqual(["far", "near"]); // as the server sent them
+    // No swap followed: the page on screen is whole again.
+    await tick();
+    expect(shown()).toEqual(["near", "far"]);
+    expect(summary()).toBe("2 bengkel dalam 300 m, dari yang terdekat.");
+    expect(posts[1].innerHTML).toBe("<b>90</b><small>m</small>");
+  });
+  it.each(["a city", "typing"])("ignores a position that arrives after %s", async (intent) => {
+    const { h, answers, tap, type } = listScreen("granted", false, true);
+    await tick();
+    expect(answers).toHaveLength(1);
+    if (intent === "a city") tap(CITY); else type("radio");
+    answers[0]();
+    await new Promise(resolve => setTimeout(resolve, 350)); // past the typing pause
+    expect(h.state.requests.map(request => request.url).filter(url => url.includes("dekat=-6.244"))).toEqual([]);
+    expect(h.state.requests).toHaveLength(1);
+  });
+  it.each(["typing", "a city", "a new position"])("drops an address reply that arrives after %s", async (intent) => {
+    const { h, tap, type } = listScreen("prompt");
+    h.nodes.get("daftar-q").value = "Dago Bandung";
+    tap({ action: "search-place" });
+    const geocode = h.state.requests.at(-1);
+    expect(geocode.url).toBe("/api/geocode?q=Dago+Bandung");
+    if (intent === "typing") type("radio"); else if (intent === "a city") tap(CITY); else tap({ action: "locate" });
+    expect(geocode.opts.signal.aborted).toBe(true);
+    geocode.resolve({ ok: true, status: 200, json: async () => [{ lat: -6.89, lon: 107.613 }] });
+    await tick();
+    expect(h.nodes.get("daftar-q").value).toBe(intent === "typing" ? "radio" : "Dago Bandung");
+    expect(h.state.requests.map(request => request.url).filter(url => url.includes("dekat=-6.890"))).toEqual([]);
   });
   it("hides empty distance posts in a restored list when the position is no longer known", async () => {
     const { posts, summary } = listScreen("prompt", true);

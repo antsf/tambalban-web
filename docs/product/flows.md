@@ -56,9 +56,11 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
    name; the distance, marked *Jarak garis lurus*, when the position is already known or the browser
    already allows reading it (no prompt); *Sumber: OpenStreetMap* or *Sumber: kontributor*; and only the
    details that are filled (address or area, phone, WhatsApp, hours, website, Instagram, services).
+   A street address has **Salin alamat** under it.
 3. The actions stick to the bottom: **Telepon** (yellow) and **Rute**. Without a phone number WhatsApp
    is the yellow one; without either, **Tunjukkan rute** is. Nothing else is yellow.
-4. Missing data is named once: *"Belum ada data: alamat, telepon, jam buka, dan layanan."* **Bantu
+4. Missing data is counted and named once: *"Data terisi 4 dari 6. Belum ada data: WhatsApp dan
+   foto."* with a bar; a complete one says *"Data terisi 6 dari 6."* **Bantu
    lengkapi**, **Tambah foto** and *Laporkan tutup atau lokasi salah* appear with change requests (F5).
 5. From 960 px the details are a column beside the map, which also shows the workshops around;
    **Kembali ke N bengkel** goes back to the list it came from.

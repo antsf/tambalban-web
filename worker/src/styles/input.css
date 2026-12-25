@@ -367,11 +367,11 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .daftar-search.is-stuck { border-bottom: var(--line); }
 .daftar-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-4); }
 .chip[aria-pressed="true"] { border: var(--line); background: var(--color-brand-tint); color: var(--color-brand-on-tint); }
-#daftar-results { border-top: var(--line-row); }
-#daftar-results[aria-busy="true"] { animation: loading-pulse 1s ease-in-out infinite alternate; }
+#daftar-results { border-top: var(--line-row); transition: opacity var(--duration-slow) var(--easing-out); }
+#daftar-results[aria-busy="true"] { opacity: .65; }
 .daftar-rows { list-style: none; margin: 0; padding: 0; }
 .daftar-rows li + li { border-top: var(--line-row); }
-.daftar-rows a { display: flex; min-height: 96px; align-items: center; gap: var(--space-4); padding: var(--space-3) 0; color: var(--foreground); text-decoration: none; }
+.daftar-rows a { display: flex; min-height: calc(var(--space-12) * 2); align-items: center; gap: var(--space-4); padding: var(--space-3) 0; color: var(--foreground); text-decoration: none; }
 .daftar-rows a:hover { background: var(--color-brand-tint-subtle); }
 .daftar-rows .patok { min-height: 64px; }
 .daftar-rows img { width: 80px; height: 72px; flex-shrink: 0; border-radius: var(--radius-thumb); background: var(--color-bg-subtle); object-fit: cover; }
@@ -385,8 +385,8 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .daftar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-4); border-top: var(--line-row); }
 .daftar-end .btn { min-height: 48px; }
 .daftar-note { margin: 0; padding-block: var(--space-3); border-top: var(--line-row); color: var(--color-text-secondary); font-size: .875rem; }
-/* Floats above the phone tabs; hidden while the list's own "Tambah bengkel" row is on screen. */
-.fab { position: fixed; right: var(--space-4); bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 45; display: inline-flex; min-height: 56px; align-items: center; gap: var(--space-2); padding: 0 var(--space-5); border-radius: var(--radius-pill); background: var(--color-brand-primary); box-shadow: var(--shadow-overlay); color: var(--color-bg-surface); font-weight: 700; text-decoration: none; }
+/* Floats above the phone tabs (the bar, its line, a gap); hidden while the list's own "Tambah bengkel" row is on screen. */
+.fab { position: fixed; right: var(--space-4); bottom: calc(var(--size-header) + var(--size-line) + var(--space-4) + env(safe-area-inset-bottom)); z-index: 45; display: inline-flex; min-height: 56px; align-items: center; gap: var(--space-2); padding: 0 var(--space-5); border-radius: var(--radius-pill); background: var(--color-brand-primary); box-shadow: var(--shadow-overlay); color: var(--color-bg-surface); font-weight: 700; text-decoration: none; }
 @media (min-width: 960px) { .fab { display: none; } }
 
 /* Detail (`/workshops/:id`): from 960px the data is a column beside the map; phones stack it (below). */
@@ -408,7 +408,14 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .detail-data dt { color: var(--color-text-secondary); }
 .detail-data dd { min-width: 0; margin: 0; font-weight: 700; text-align: end; overflow-wrap: anywhere; }
 .detail-services { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.copy-address { display: flex; margin-inline-start: auto; text-align: end; }
 .detail-missing { margin: var(--space-4) 0 0; padding: var(--space-4); border: var(--size-hairline) solid var(--color-status-warning-border); border-radius: var(--radius-lg); background: var(--color-status-warning-bg); color: var(--color-status-warning-fg); }
+.detail-missing p { margin: 0 0 var(--space-3); }
+.detail-missing progress { display: block; width: 100%; height: var(--space-2); appearance: none; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-bg-surface); }
+.detail-missing progress::-webkit-progress-bar { background: var(--color-bg-surface); }
+.detail-missing progress::-webkit-progress-value { background: var(--ink); }
+.detail-missing progress::-moz-progress-bar { background: var(--ink); }
+.detail-missing.is-complete { border-color: var(--color-border-strong); background: var(--color-bg-surface); color: var(--foreground); }
 .detail-map { position: sticky; top: 0; height: calc(100dvh - var(--size-header) - var(--size-line)); min-height: 480px; background: var(--color-bg-map); }
 
 @keyframes notice-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
@@ -421,7 +428,7 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   .daftar-search, .daftar-filters, .daftar-start, .daftar-place, .daftar-end, .daftar-note, .daftar .list-empty { padding-inline: var(--space-4); }
   .daftar-rows a { padding-inline: var(--space-4); }
   /* Room to scroll the footer clear of the floating "+ Tambah". */
-  #page-shell:has(.fab) > .site-footer { padding-bottom: 96px; }
+  #page-shell:has(.fab) > .site-footer { padding-bottom: calc(var(--space-12) * 2); }
   /* Map screen: the map fills what the panel and the tabs leave; its footer would only push the panel away. */
   #page-shell:has(.discovery) { display: flex; min-height: 100dvh; flex-direction: column; }
   #page-shell:has(.discovery) > .site-footer { display: none; }

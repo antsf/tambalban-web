@@ -49,8 +49,9 @@ IDs are referenced by flows, the plan and pull requests.
   straight-line distance and say so. Without location, search by place or name.
 - **F2 Map with clustering.** Markers cluster at low zoom. Data loads per viewport (bounding box) with a
   hard limit and an explicit "zoom in to see more" state, never a silent cut-off.
-- **F3 Workshop detail.** Photo and map, distance (if location is known), call / route, opening hours,
-  services and source. Only filled details are shown, and one line names what is missing.
+- **F3 Workshop detail.** Photo and map, distance (if location is known), call / route / copy address,
+  opening hours, services and source. Only filled details are shown, then a **completeness meter**
+  (filled of 6: address, phone, WhatsApp, opening hours, services, photo) names what is missing.
 
 ### Improve
 

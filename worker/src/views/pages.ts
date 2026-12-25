@@ -99,14 +99,22 @@ export function workshopDetailPage(
     ["Website", w.website],
     ["Instagram", w.instagram],
   ];
-  const data = rows.filter(([, v]) => filled(v)).map(([label, v]) => `<div><dt>${label}</dt><dd>${esc(v!)}</dd></div>`).join("")
+  // ui.js shows the copy button where the browser can copy. An area alone is not an address.
+  const copy = (label: string, v: string) => label === "Alamat"
+    ? `<button type="button" class="link-button copy-address" data-action="copy-address" data-address="${esc(v)}" hidden>Salin alamat</button>` : "";
+  const data = rows.filter(([, v]) => filled(v)).map(([label, v]) => `<div><dt>${label}</dt><dd>${esc(v!)}${copy(label, v!)}</dd></div>`).join("")
     + (services.length ? `<div><dt>Layanan</dt><dd class="detail-services">${services.map((name) => `<span class="tag">${esc(name)}</span>`).join("")}</dd></div>` : "");
-  const gaps = [
-    !filled(w.address) && "alamat",
-    !filled(w.phone) && !filled(w.whatsapp) && "telepon",
-    !filled(w.opening_hours) && "jam buka",
-    !services.length && "layanan",
-  ].filter((v): v is string => !!v);
+  // The six details of spec F3: one summary says how many are filled and names the rest.
+  const details: Array<[string, boolean]> = [
+    ["alamat", filled(w.address)],
+    ["telepon", filled(w.phone)],
+    ["WhatsApp", filled(w.whatsapp)],
+    ["jam buka", filled(w.opening_hours)],
+    ["layanan", services.length > 0],
+    ["foto", !!photo],
+  ];
+  const gaps = details.filter(([, has]) => !has).map(([name]) => name);
+  const have = details.length - gaps.length;
 
   // One yellow action: Telepon, else WhatsApp, else the route.
   const call = filled(w.phone);
@@ -131,7 +139,7 @@ export function workshopDetailPage(
         </header>
         ${data ? `<dl class="detail-data">${data}</dl>` : ""}
         <div class="contact-links aksi action-bar">${actions}</div>
-        ${gaps.length ? `<p class="detail-missing"><strong>Belum ada data:</strong> ${new Intl.ListFormat("id").format(gaps)}.</p>` : ""}
+        <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress></div>
       </div>
       ${point ? `<div class="detail-map" data-map="detail" data-id="${esc(w.id)}"${at} role="region" aria-label="Peta lokasi ${esc(w.name)}"></div>` : ""}
     </div>`;
@@ -142,7 +150,7 @@ export function workshopDetailPage(
       "@type": "LocalBusiness",
       name: w.name,
       url: `${SITE_URL}/workshops/${w.id}`,
-      image: w.image_url ?? undefined,
+      image: photo ? new URL(photo, SITE_URL).href : undefined,
       ...(w.phone ? { telephone: w.phone } : {}),
       ...(w.address || w.city || w.province
         ? {

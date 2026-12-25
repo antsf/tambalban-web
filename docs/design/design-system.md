@@ -130,6 +130,7 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Workshop row | Exists (map, Daftar) | with/without address, photo, selected | Distance post, name. Map: *Rute*, the selected row adds a yellow *Rute* and *Detail*. Daftar: the whole row is a link, with the photo (lazy, fixed size) or an arrow; no empty photo box |
 | Floating button | Exists | | *+ Tambah* on Daftar below 960 px; hidden while the list's own *Tambah bengkel* is visible |
 | Missing-data link | New | | Warning colors; goes to F5 with the field preselected |
+| Completeness meter | Exists (workshop page) | 0–6 | The number and the missing names are text; the bar is decorative. Warning colors until all six are filled |
 | Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; markers carry no numbers (a number counts a cluster). The selected one is larger, ringed yellow and kept out of clusters |
 | Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
 | Queue item (admin) | Exists (new workshops) | selected, selectable, flags, photo; **new** kind | Oldest first |
@@ -204,7 +205,8 @@ Required on every screen:
 - Text contrast ≥ 7:1, control boundaries ≥ 3:1. Contrast values are noted in `tokens.json`.
 - Status changes announced through a live region; errors move focus to the message or the field.
 - Works at 200 % zoom and 320 px width without horizontal scrolling (except the map and admin tables).
-- Location, camera and notifications are requested only after a user action.
+- Location, camera and notifications are requested only after a user action. A location permission
+  already granted may be read without one (spec §7).
 
 ## 6. Engineering rules (from v1, still binding)
 

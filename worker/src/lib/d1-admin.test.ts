@@ -75,6 +75,13 @@ describe("admin queries on D1", () => {
     expect(await ids("alamat")).toEqual([OLDER, NEWER, FAR].sort());
   });
 
+  it("searches with words longer than D1 accepts in a LIKE pattern", async () => {
+    // Local workerd enforces D1's limit of 50 bytes; wildcards cost 2 bytes once escaped.
+    for (const q of ["a".repeat(60), "é".repeat(40), "%".repeat(30), "😀".repeat(20)]) {
+      await expect(d1.listPublishedD1(env, { q })).resolves.toEqual([]);
+    }
+  });
+
   it("lists published rows for /daftar by every word, filter or distance", async () => {
     const ids = async (f: d1.ListFilter, limit?: number) => (await d1.listPublishedD1(env, f, limit)).map((r) => r.id);
     expect(await ids({ q: "jalan contoh" })).toEqual([LIVE]);

@@ -14,6 +14,7 @@
   let listSearch = null;
   let listTimer = 0;
   let listAttempt = 0;
+  const serverOrder = new WeakMap(); // a list's rows as the server sent them, before any sorting by distance
   let listObserver = null;
   let fromList = 0; // "Kembali ke 7 bengkel"
   const seenLists = new WeakSet();
@@ -94,6 +95,13 @@
   function toast(message, error = false) {
     const target = byId('toast');
     if (target) target.innerHTML = `<div class="alert notice-${error ? 'error' : 'success'}" role="${error ? 'alert' : 'status'}"><p>${escape(message)}</p></div>`;
+  }
+  // The confirmation leaves by itself; the failure stays, it says what to do instead.
+  function copyAddress(address) {
+    navigator.clipboard.writeText(address).then(() => {
+      toast('Alamat disalin.');
+      const shown = byId('toast')?.firstElementChild; setTimeout(() => shown?.remove(), 4000);
+    }, () => toast('Alamat tidak bisa disalin. Pilih teksnya, lalu salin.', true));
   }
   function alive(state) { return !state.disposed && state.container.isConnected && maps.get(state.container) === state; }
   function discovery() { return Array.from(maps.values()).find(state => state.kind === 'discovery'); }
@@ -255,6 +263,13 @@
     // On the list, the retry link replaces the big button, which may no longer work.
     const cta = document.querySelector('#daftar .locate-cta'); if (cta) cta.hidden = true;
   }
+  // Typing, a city, an address search or the position: each is a new choice of what the list shows,
+  // so whatever is still pending for an earlier one is dropped, along with its "Mencari…" line.
+  function listIntent() {
+    listSearch?.abort();
+    text('location-status', ''); text('suggest-note', '');
+    return ++listAttempt;
+  }
   // Used by the map screen, the location picker and the list, which has no map to centre.
   function locate() {
     const state = discovery() || picker();
@@ -267,7 +282,7 @@
       else askWhere('<strong>Lokasi tidak tersedia di peramban ini.</strong> Cari nama kota atau jalan.');
       return;
     }
-    const attempt = state ? ++state.locationAttempt : ++listAttempt;
+    const attempt = state ? ++state.locationAttempt : listIntent();
     const current = () => state ? alive(state) && attempt === state.locationAttempt : list.isConnected && attempt === listAttempt;
     text(status, 'Mencari lokasi Anda…');
     navigator.geolocation.getCurrentPosition(position => {
@@ -310,6 +325,7 @@
     if (!list) return;
     const rows = Array.from(list.querySelectorAll('li[data-lat]'));
     let summary = list.dataset.summary;
+    if (!serverOrder.has(list)) serverOrder.set(list, rows);
     // A list restored from history may have nothing to measure from: no empty posts then.
     for (const row of rows) { const post = row.querySelector('.patok'); if (post) post.hidden = !listArea; }
     if (listArea && list.dataset.near !== undefined && rows.length) {
@@ -321,6 +337,13 @@
     text('daftar-summary', summary);
     const nearMe = byId('near-me'); if (nearMe) nearMe.hidden = !listArea?.from;
     const filters = root.querySelector('.daftar-filters'); if (filters) filters.hidden = !rows.length && !pressed().length;
+  }
+  // For the history snapshot, which goes to localStorage: the server's order and wording, nothing measured here.
+  function unmeasureList() {
+    const list = byId('daftar')?.querySelector('.daftar-list');
+    if (!list) return;
+    for (const row of serverOrder.get(list) || []) row.parentElement.append(row);
+    text('daftar-summary', list.dataset.summary);
   }
   // "+ Tambah" steps aside while the list's own row asks the same; a stuck search field gets its line.
   function watchList() {
@@ -378,9 +401,9 @@
     const moved = first && !listArea && !!here;
     if (moved) listArea = { at: here };
     showList();
+    watchList(); // again even for a list already seen: a history snapshot disconnects the observer
     if (!first) return;
     seenLists.add(root);
-    watchList();
     const input = byId('daftar-q');
     // A signed-in page is not kept in history, so Back brings it empty: put the search and filters back.
     const restore = !!listMemory && !!input && !input.value && !pressed().length && !!(listMemory.q || listMemory.filters.length);
@@ -414,8 +437,12 @@
     if (here) showDistance(page);
     if (seenDetails.has(page)) return;
     seenDetails.add(page);
+    // Only a browser that can copy gets the button (that needs HTTPS).
+    const copy = page.querySelector('[data-action="copy-address"]'); if (copy && navigator.clipboard) copy.hidden = false;
+    // Kept on the page itself, so the count survives Back and Forward and no other page inherits it.
+    if (fromList) { page.dataset.fromList = fromList; fromList = 0; }
     const back = page.querySelector('.page-back span');
-    if (back && fromList) back.textContent = `Kembali ke ${fromList} bengkel`;
+    if (back && page.dataset.fromList) back.textContent = `Kembali ke ${page.dataset.fromList} bengkel`;
     if (!here) whenGranted(() => navigator.geolocation?.getCurrentPosition(position => {
       const { latitude: lat, longitude: lon } = position.coords;
       if (!page.isConnected || !inIndonesia(lat, lon)) return;
@@ -507,9 +534,10 @@
     const query = byId(state ? 'q' : 'daftar-q')?.value.trim() || '';
     if (query.length < 3) { text('suggest-note', 'Ketik minimal 3 huruf untuk mencari alamat.'); return; }
     const controller = new AbortController();
-    (state ? state.geocodeController : listSearch)?.abort();
+    const attempt = state ? 0 : listIntent();
+    state?.geocodeController?.abort();
     if (state) state.geocodeController = controller; else listSearch = controller;
-    const current = () => state ? alive(state) && state.geocodeController === controller : list.isConnected && listSearch === controller;
+    const current = () => state ? alive(state) && state.geocodeController === controller : list.isConnected && attempt === listAttempt;
     text('suggest-note', 'Mencari alamat…');
     try {
       const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
@@ -815,7 +843,7 @@
       const input = byId('q') || byId('daftar-q');
       if (!input) return;
       input.value = '';
-      if (input.id === 'q') suggest(); else { button.hidden = true; refreshList(); }
+      if (input.id === 'q') suggest(); else { button.hidden = true; listIntent(); refreshList(); }
       input.focus();
     }
     else if (action === 'list-retry') { event.preventDefault(); refreshList(); }
@@ -824,24 +852,27 @@
       const state = discovery(); const { city, lat, lon } = button.dataset;
       const at = [Number(lat), Number(lon)]; const from = 'pusat ' + city;
       if (state) showArea(state, at, { label: city, from }, 12);
-      else if (byId('daftar')) { listArea = { at, from }; text('location-status', ''); refreshList(); }
+      else if (byId('daftar')) { listIntent(); listArea = { at, from }; refreshList(); }
     }
     else if (action === 'geocode') geocode();
+    else if (action === 'copy-address') copyAddress(button.dataset.address);
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }
     else if (action === 'load-more') loadMore();
     else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); button.textContent = visible ? 'Sembunyikan password' : 'Tampilkan password'; } }
   });
-  // "Kembali" steps back when the previous page is ours; otherwise its own link runs. Capture phase: before htmx.
+  // "Kembali" steps back when the previous page is ours: the browser says so, or (without the Navigation API)
+  // this page was opened from a list. Otherwise its own link runs. Capture phase: before htmx.
   document.addEventListener('click', event => {
     const back = event.target.closest?.('a[data-action="back"]');
-    if (!back || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || !window.navigation?.canGoBack) return;
+    if (!back || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (!(window.navigation ? window.navigation.canGoBack : back.closest('[data-from-list]'))) return;
     event.preventDefault(); event.stopPropagation(); window.history.back();
   }, true);
   if (navigator.serviceWorker) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   document.addEventListener('submit', event => {
-    if (event.target.id === 'daftar-search') { event.preventDefault(); refreshList(); if (phone()) byId('daftar-q')?.blur?.(); return; }
+    if (event.target.id === 'daftar-search') { event.preventDefault(); listIntent(); refreshList(); if (phone()) byId('daftar-q')?.blur?.(); return; }
     if (event.target.id !== 'discovery-search') return;
     event.preventDefault(); suggest();
     if (phone()) byId('q')?.blur?.(); // hide the keyboard, keep the results
@@ -853,7 +884,7 @@
     stopHints();
     const clear = byId('daftar-clear'); if (clear) clear.hidden = !event.target.value;
     // The list is the result: refresh it once typing pauses.
-    listController?.abort(); clearTimeout(listTimer); listTimer = setTimeout(refreshList, 300);
+    listIntent(); listController?.abort(); clearTimeout(listTimer); listTimer = setTimeout(refreshList, 300);
   });
   // Not on focus alone: tabbing past the field must not make the rest of the page inert.
   document.addEventListener('focusin', event => { if (isSearch(event.target.id)) stopHints(); });
@@ -929,6 +960,7 @@
   document.addEventListener('htmx:beforeHistorySave', () => {
     // The snapshot goes to localStorage: no distances measured from the visitor in it (spec 7).
     for (const post of document.querySelectorAll('.patok')) post.replaceChildren();
+    unmeasureList();
     for (const element of document.querySelectorAll('.detail-post, .detail-straight')) element.hidden = true;
     // Serialize clean map containers, then restore live DOM if no swap follows.
     for (const field of document.querySelectorAll('input, textarea, select')) {
