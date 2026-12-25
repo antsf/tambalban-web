@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The footer names the running build: `TambalBan Web versi <version> (<commit>)`.
+
 ### Changed
-- Neo-brutalist styling on top of the tyre-sign look: square corners, 3px ink lines, hard shadows
-  only on things that can be pressed, and a white signboard holding the search; yellow is kept for the main action.
+- Softer tyre-sign look, replacing the neo-brutalist styling that was live in between: rounded
+  corners, 2px ink lines, shadows only on things that float, buttons that change color instead of
+  moving when pressed, white pages and a white header without the tread. The white signboard still
+  holds the search and yellow is kept for the main action. Radius, line, color and shadow values
+  are design tokens.
 - Accessibility: all text on the public pages is at least 7:1, keyboard focus is a blue ring, main
   actions are 52-60px tall, call and route links name their workshop, map clusters and zoom buttons
   are labelled in Indonesian, and there is a "skip the map" link.

@@ -17,14 +17,30 @@ For how a design becomes code, see [`handoff.md`](handoff.md).
    on mobile data.
 5. **Accessible by default.** WCAG 2.2 AA is the floor, not a review step.
 
-## Visual rules (neo-brutalism, 2026-12-23)
+## Visual rules (soft tyre-sign, 2026-12-25)
 
-- A hard shadow means "you can press this". Panels, boards and popups' contents get the 3px ink line
-  only (the map popup and zoom box are the exception: they float over the map).
-- Square corners. Circles are reserved for tyres (logo, markers, clusters) and the kilometre post top.
-- Large surfaces are white or ink. Yellow fill means the main action or a marker, never a background panel.
-- Text contrast 7:1 or better; focus ring `color.focus` (blue), yellow on the ink header.
-- Pressing moves the control into its shadow. No other motion.
+Replaces the neo-brutalism rules of 2026-12-23: same colors and motifs, softer shapes.
+
+- **Radius:** buttons, inputs and cards 12 px (`radius.lg`); desktop header tabs and the Google Play
+  button 8 px (`radius.md`); small labels 6 px (`radius.sm`); small list photos 10 px (`radius.thumb`);
+  the phone bottom panel 20 px on its top corners (`radius.sheet`); filter chips, the active tab
+  marker and floating buttons fully round (`radius.pill`).
+- **Lines:** buttons, the search field, important cards, the header and the bottom nav get a 2 px ink
+  line (`size.line`). Inputs and chips get 1 px `color.border.strong`, row separators 1 px
+  `color.border.default` (both `size.hairline`).
+- **Shadow** only on things that float (`shadow.overlay`): toasts, popups, map controls, floating
+  buttons. Pressing changes color; nothing moves.
+- Large surfaces are white. Yellow fill means the main action or a marker: one yellow button per
+  screen (the current-tab marker and map markers do not count).
+- *Belum ada data* box: `status.warning-bg`, 1 px `status.warning-border`, text `status.warning-fg`.
+  Selected row: `brand.tint-subtle` plus an ink bar.
+- Desktop header: white, ink text, 2 px bottom line, no tyre tread.
+- Kept: ink and signal yellow, Passion One headings, the tyre logo and tyre markers, the
+  kilometre post, the blue focus ring (`color.focus`).
+- Text contrast 7:1 or better.
+- **Version line:** `TambalBan Web versi <worker/package.json version> (<commit>)` at 12 px in the
+  footer, also on the sign-in page; it moves into Profil when that page exists. Not a button.
+  `scripts/wrangler.mjs` bakes the commit in (`GITHUB_SHA`, else git, else `dev`).
 
 ## 2. Tokens
 
@@ -39,19 +55,19 @@ dashes, e.g. `color.brand.primary` → `--color-brand-primary` (see §7, token f
 | Surface | `color.bg.surface` | Cards, header, inputs, panels | Page background |
 | Quiet surface | `color.bg.subtle` | Service tags, secondary areas | Text |
 | Text | `color.text.default` / `secondary` / `muted` | Body / on subtle surfaces / hints | `muted` for essential information on its own |
-| Ink | `color.brand.primary` | Header, links, outlines, focus ring, marker rims | Body background |
-| Signal | `color.brand.signal` | The one main action, header wordmark, current nav item, marker hubs | Text on white |
+| Ink | `color.brand.primary` | Header text, links, 2 px lines, marker rims | Body background |
+| Signal | `color.brand.signal` | The one main action, current nav item, marker hubs | Text on white |
 | Selected | `color.brand.tint` + `on-tint` | Current nav item, selected chip | Buttons |
 | Missing data | `color.status.warning-*` | *Belum ada data*, admin warnings | Errors |
 | Error / destructive | `color.status.danger*` | Failed actions, *Tolak*, *Hapus* | Missing data |
 | Location | `color.map.user-location` | The driver's position only | Workshop markers |
 
 - Input, select and checkbox edges use `color.border.strong` (3.2:1). `border.default` (1.4:1) is for
-  decorative dividers only.
+  decorative dividers and quiet card edges only.
 - Never convey state by color alone: pair it with text, an icon or a border change.
-- The look comes from painted roadside tyre-repair signs: ink and signal yellow, a tyre-tread edge under
-  the header, tyre markers, and a kilometre-post distance badge. The logo is a tyre in those two colors;
-  the purple Android icon stays in the app.
+- The look comes from painted roadside tyre-repair signs: ink and signal yellow, tyre markers, and a
+  kilometre-post distance badge. The logo is a tyre in those two colors; the purple Android icon stays
+  in the app.
 
 ### Typography
 
@@ -77,7 +93,8 @@ Current CSS still uses 11 px and 10 px in a few places (`.eyebrow`, `.map-captio
 
 - Spacing is the 4-px scale `space.1`…`space.12`. Use `gap` on flex/grid containers, not margins between
   siblings.
-- Radius: `sm` badges, `md` nav items, `lg` buttons/inputs/cards, `pill` chips.
+- Radius: `sm` badges, `md` header tabs, `thumb` list photos, `lg` buttons/inputs/cards, `sheet` the
+  phone bottom panel, `pill` chips.
 - Hit targets ≥ `size.touch-min` (44 px). Primary mobile call to action: `size.control-lg` (52 px).
 - Content width: `size.content-max` (public), `size.content-max-admin` (admin).
 - Breakpoints: `breakpoint.sm` (540 px) and `breakpoint.md` (960 px). Design mobile first; check 360,
@@ -86,7 +103,7 @@ Current CSS still uses 11 px and 10 px in a few places (`.eyebrow`, `.map-captio
 ### Elevation and motion
 
 - Surfaces are separated by borders, not shadows. Shadows only for things that float: `shadow.overlay`
-  (toast, popover) and `shadow.drawer`.
+  (toast, popup, map controls, floating buttons) and `shadow.drawer`.
 - Motion explains a change of state, never decorates: `duration.fast` selection, `duration.base` toast,
   `duration.slow` drawer, all `easing.out`. Everything respects `prefers-reduced-motion`.
 
@@ -135,7 +152,7 @@ Required on every screen:
 - Skip link, one `<main>`, one `<h1>`, landmarks in order.
 - Every control is a real `<button>`, `<a href>` or form element; icon-only buttons have `aria-label`.
 - Visible 3 px focus outline (`color.focus`, offset 3 px). Logical tab order. No keyboard traps.
-- Text contrast ≥ 4.5:1 (≥ 3:1 at 24 px+), control boundaries ≥ 3:1. Contrast values are noted in `tokens.json`.
+- Text contrast ≥ 7:1, control boundaries ≥ 3:1. Contrast values are noted in `tokens.json`.
 - Status changes announced through a live region; errors move focus to the message or the field.
 - Works at 200 % zoom and 320 px width without horizontal scrolling (except the map and admin tables).
 - Location, camera and notifications are requested only after a user action.

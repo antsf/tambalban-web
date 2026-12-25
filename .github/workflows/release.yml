@@ -73,7 +73,7 @@ jobs:
 
   # This repo is a Cloudflare Worker, not a package/binary artifact — the actual
   # production deploy already happens on every push to `main` via ci.yml's `deploy`
-  # job (npx wrangler deploy). Re-deploying here on tag push would duplicate that
+  # job (node scripts/wrangler.mjs deploy). Re-deploying here on tag push would duplicate that
   # path and risk deploying an out-of-sync commit if the tag doesn't point at main's
   # HEAD. Left commented out until there's an explicit reason to deploy specifically
   # from tags instead of from `main` pushes, plus user go-ahead.

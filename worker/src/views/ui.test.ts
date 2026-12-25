@@ -26,6 +26,8 @@ describe("shared Basecoat rendering", () => {
     expect(tokensJson).toMatch(/"primary":\s*\{\s*"\$value":\s*"#17181A"/i);
     expect(tokensJson).toMatch(/"signal":\s*\{\s*"\$value":\s*"#FFC400"/i);
     expect(logo).toContain('fill="#FFC400"');
+    // The neo-brutalist hard shadow and press shift are gone for good.
+    expect(css).not.toMatch(/shadow-hard|translate:\s*3px/);
   });
   it("keeps text at 12px or larger and form controls on the 3:1 border token", () => {
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
@@ -54,6 +56,14 @@ describe("shared Basecoat rendering", () => {
     expect(html).toContain('<script src="/ui.js" defer');
     expect(html).toContain('id="page-shell"');
     expect(html).toContain('hx-select="#page-shell"');
+  });
+  it("names the running build in the footer of every page, Masuk included", () => {
+    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    // Vitest bundles without --define, so the commit reads "dev" here.
+    for (const html of [homePage(), loginPage(), adminQueuePage([])]) {
+      expect(html).toContain(`TambalBan Web versi ${version} (dev)`);
+    }
   });
   it("provides a modal mobile drawer with keyboard/focus semantics and current navigation", () => {
     const html = layout({ title: "Masuk", active: "login" }, "");

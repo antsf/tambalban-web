@@ -18,16 +18,21 @@ Jenis layar: eksplorasi peta dan daftar, bukan landing page. Jangan buat hero ma
 
 ## Arah visual
 
-Neo-brutalism yang diambil dari papan tambal ban pinggir jalan, tapi tetap enak dilihat.
+Lembut, diambil dari papan tambal ban pinggir jalan: tetap hitam dan kuning, tapi tidak kaku.
 
-- Bidang besar putih atau hitam (#17181A). JANGAN latar kuning.
-- Kuning #FFC400 hanya untuk aksi utama dan marker peta.
-- Garis tinta 3px, sudut siku. Lingkaran hanya untuk motif ban dan patok kilometer.
-- Bayangan keras (4px 4px 0, tanpa blur) HANYA pada yang bisa ditekan.
+- Bidang besar putih, termasuk latar halaman. JANGAN latar kuning.
+- Kuning #FFC400 hanya untuk aksi utama (satu tombol kuning per layar) dan marker peta.
+- Sudut: tombol, kolom isian, dan kartu 12px; tab header dan tombol Google Play 8px; label kecil 6px;
+  foto kecil 10px; panel bawah di HP 20px di dua sudut atas; chip filter, penanda tab aktif, dan
+  tombol mengambang bulat penuh.
+- Garis tinta (#17181A) 2px untuk tombol, kolom cari, kartu penting, header, dan bottom nav. Kolom
+  isian dan chip 1px #8A9096. Pemisah baris 1px #DADCE0.
+- Bayangan (0 8px 24px rgba(25,28,29,.28)) hanya untuk yang mengambang. Tanpa bayangan keras;
+  tombol yang ditekan cukup berubah warna.
 - Judul, nama bengkel, angka jarak: Passion One 700 (OFL). Teks lain: font sistem.
-- Motif milik produk ini: marker berbentuk ban, jarak dalam bentuk patok KM, tepi tapak ban.
-- Hindari ciri desain generik: gradien ungu/biru, glassmorphism, kartu bulat seragam,
-  label kecil huruf kapital berjarak, ikon dalam kotak di atas tiap judul, emoji.
+- Motif milik produk ini: marker berbentuk ban, jarak dalam bentuk patok KM, logo ban.
+- Hindari ciri desain generik: gradien ungu/biru, glassmorphism, label kecil huruf kapital
+  berjarak, ikon dalam kotak di atas tiap judul, emoji.
 - Warna ungu lama (#8A2BE2) di app Android diganti.
 
 ## Aksesibilitas (wajib, tunjukkan angkanya)
