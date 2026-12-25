@@ -4,7 +4,101 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
 import { runInNewContext } from "node:vm";
 import { layout, field, checkbox, errorToast } from "./layout";
-import { homePage, loginPage, registerPage, submitPage, adminQueuePage, adminAllDataPage } from "./pages";
+import { homePage, loginPage, registerPage, submitPage } from "./pages";
+import { adminQueuePage, adminAllDataPage, adminEditPage, missingFields, relativeTime, storedPhoto } from "./admin";
+import type { ReviewItem } from "../lib/moderation";
+
+const submission: ReviewItem = {
+  id: "22222222-2222-4222-8222-000000000001", name: "Tambal Ban Jaya", lat: -6.25, lon: 106.79,
+  address: "Jalan Radio Dalam", city: "Jakarta Selatan", province: null, district: null, phone: "0812 3456",
+  whatsapp: null, website: null, instagram: null, opening_hours: "07.00-21.00", image_url: "/images/workshops/a.webp",
+  source: "user", verified: false, verified_at: null, motorcycle_tyres: true, car_tyres: false, truck_tyres: false,
+  tubeless_repair: true, vulcanizer: false, balancing: false, spooring: false, roadside_service: false,
+  created_at: "2026-12-23T00:00:00.000Z", updated_at: "2026-12-23T00:00:00.000Z",
+  user_id: "u1", sender_email: "pengirim@example.com",
+  near: [{ id: "33333333-3333-4333-8333-000000000001", name: "JK Wheel", lat: -6.2504, lon: 106.79, meters: 42.4 }],
+};
+const second: ReviewItem = {
+  ...submission, id: "22222222-2222-4222-8222-000000000002", name: "Ban <Pak> Slamet", address: null, phone: null,
+  image_url: null, sender_email: '"><b>x</b>', near: [],
+};
+const NOW = new Date("2026-12-25T00:00:00.000Z");
+const publish = (html: string) => /publish\?next=([^"]*)"/.exec(html)![1];
+
+describe("admin screens", () => {
+  it("shows the oldest submission with its warnings, data gaps and decisions", () => {
+    const html = adminQueuePage([submission, second], {}, NOW);
+    expect(html).toContain("2 menunggu, terlama dulu");
+    expect(html).toContain("Dikirim 2 hari lalu oleh pengirim@example.com");
+    expect(html).toContain("<strong>Mungkin ganda.</strong> JK Wheel sudah tayang 42 m dari sini.");
+    expect(html).toContain('<span class="flag">1 bengkel dalam 100 m</span>');
+    for (const flag of ["Tanpa foto", "Tanpa nomor", "Alamat kosong"]) expect(html).toContain(`<span class="flag">${flag}</span>`);
+    expect(html).toContain('<dt>WhatsApp</dt><dd><span class="no-data">Belum ada data</span></dd>');
+    expect(html).toContain('data-near-name="JK Wheel"');
+    expect(html).toContain(`publish?next=${second.id}`);
+    expect(html).toContain(`remove?next=${second.id}`);
+    expect(html).toContain("Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan.");
+    // Without an id, narrow screens show the list; with one, the review screen and its back bar.
+    expect(html).toContain('data-view="list"');
+    const opened = adminQueuePage([submission, second], { id: second.id }, NOW);
+    expect(opened).toContain('data-view="review"');
+    expect(opened).toContain("<span>2 dari 2</span>");
+    expect(opened).toContain(`publish?next=${submission.id}`);
+    expect(opened).not.toContain("Mungkin ganda");
+  });
+  it("escapes submitted text and never links a photo outside our storage", () => {
+    const html = adminQueuePage([{ ...second, image_url: "https://tracker.example/x.jpg" }], {}, NOW);
+    expect(html).toContain("Ban &lt;Pak&gt; Slamet");
+    expect(html).not.toContain("<b>x</b>");
+    expect(html).not.toContain("tracker.example");
+    expect(html).toContain("Foto dari alamat luar, tidak ditampilkan");
+    expect(storedPhoto("javascript:alert(1)")).toBeNull();
+    expect(storedPhoto("https://tambalban.dpdns.org/images/workshops/a.webp")).not.toBeNull();
+    expect(publish(adminQueuePage([second], {}, NOW))).toBe("");
+  });
+  it("points at incomplete data when the queue is empty, and reports the last decision", () => {
+    const html = adminQueuePage([], { done: "published" });
+    expect(html).toContain("Antrian kosong");
+    expect(html).toContain('href="/admin/data?filter=tanpa-nomor"');
+    expect(html).toContain("Diterbitkan.");
+    expect(adminQueuePage([], { done: "constructor" })).not.toContain('class="alert');
+  });
+  it("offers both save buttons for a submission and one for a published workshop", () => {
+    const pending = adminEditPage(submission, [submission], NOW);
+    // Enter submits the first submit button: that one must not publish.
+    expect(pending.indexOf('name="publish" value="0" hidden')).toBeLessThan(pending.indexOf('name="publish" value="1"'));
+    expect(pending).toContain("Simpan &amp; tayangkan");
+    expect(pending).toContain("Simpan saja");
+    expect(pending).toContain('name="remove_image"');
+    expect(pending).toContain('id="phone" name="phone" type="tel" value="0812 3456"');
+    expect(pending).toContain('id="lat" name="lat" type="number" step="any"');
+    const live = adminEditPage({ ...submission, verified: true }, [], NOW);
+    expect(live).not.toContain('value="1" class="btn"');
+    expect(live).toContain(">Simpan</button>");
+    expect(live).toContain('href="/admin/data"');
+  });
+  it("lists what is missing and offers the right action per status and source", () => {
+    const rows = [
+      { ...submission, verified: true },
+      { ...second, verified: false },
+      { ...second, id: "33333333-3333-4333-8333-000000000009", source: "osm" },
+    ];
+    const html = adminAllDataPage(rows, { filter: "tanpa-nomor" });
+    expect(html).toContain('value="tanpa-nomor" checked');
+    expect(html).toContain("Bengkel ini hilang dari peta web dan aplikasi Android.");
+    expect(html).toContain(`/api/admin/workshops/${submission.id}/unpublish`);
+    expect(html).toContain(`href="/admin?id=${second.id}"`);
+    expect(html).toContain('aria-label="Tayangkan Ban &lt;Pak&gt; Slamet"');
+    expect(html).toContain(">Alamat, nomor, foto</td>");
+    expect(missingFields({ ...submission, address: " " })).toEqual(["alamat"]);
+  });
+  it("describes how long a submission has waited", () => {
+    const ago = (ms: number) => relativeTime(new Date(NOW.getTime() - ms).toISOString(), NOW);
+    expect([ago(5_000), ago(120_000), ago(9 * 3_600_000), ago(3 * 86_400_000)]).toEqual(["baru saja", "2 menit lalu", "9 jam lalu", "3 hari lalu"]);
+    expect(relativeTime("2026-01-05T00:00:00.000Z", NOW)).toContain("2026");
+    expect(relativeTime("", NOW)).toBe("pada waktu yang tidak tercatat");
+  });
+});
 
 // UI1/UI2/UI3: the server contract stays real Hono HTML, not a mockup.
 describe("shared Basecoat rendering", () => {
@@ -21,8 +115,10 @@ describe("shared Basecoat rendering", () => {
     expect(css).toMatch(/--primary-foreground:\s*var\(--color-brand-primary\);/i);
     expect(css).toMatch(/--ring:\s*var\(--color-focus\);/i);
     // No control may hide the keyboard focus ring.
-    // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
-    expect(readFileSync(new URL('./pages.ts', import.meta.url), 'utf8')).not.toContain('outline-none');
+    for (const file of ['./pages.ts', './admin.ts']) {
+      // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8')).not.toContain('outline-none');
+    }
     expect(tokensJson).toMatch(/"primary":\s*\{\s*"\$value":\s*"#17181A"/i);
     expect(tokensJson).toMatch(/"signal":\s*\{\s*"\$value":\s*"#FFC400"/i);
     expect(logo).toContain('fill="#FFC400"');
@@ -42,8 +138,8 @@ describe("shared Basecoat rendering", () => {
   });
   it("opens locations in Google Maps and keeps hand-styled controls at 16px on phones", () => {
     // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
-    const pages = readFileSync(new URL('./pages.ts', import.meta.url), 'utf8');
-    expect(pages.match(/google\.com\/maps\/search\/\?api=1&query=/g)).toHaveLength(3);
+    const pages = ['./pages.ts', './admin.ts'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('');
+    expect(pages.match(/google\.com\/maps\/search\/\?api=1&query=/g)).toHaveLength(2);
     expect(pages).not.toContain('openstreetmap.org/?mlat');
     expect(pages).not.toMatch(/ text-sm focus:border-brand-primary/);
   });
@@ -105,7 +201,7 @@ describe("shared Basecoat rendering", () => {
     expect(html).not.toContain('const map=');
   });
   it("leaves moderation routes and existing filtering/selection surfaces intact", () => {
-    const queue = adminQueuePage([]);
+    const queue = adminQueuePage([submission], { selecting: true });
     expect(queue).toContain('id="queue"');
     expect(queue).toContain('id="bulk-bar"');
     expect(adminAllDataPage([], {})).toContain('hx-get="/api/admin/workshops"');
@@ -188,7 +284,7 @@ describe("swap/history/Leaflet lifecycle", () => {
     const list = h.node('data-list'); list.dataset.limit = '20';
     list.querySelectorAll = () => Array.from({ length: 20 }, () => h.node('row')) as never[];
     const button = { ...h.node('load-more'), disabled: false, dataset: { action: 'load-more' } };
-    const form = { values: { search: 'initial', verified: '', source: '', limit: '20' }, closest() { return this; } };
+    const form = { values: { search: 'initial', filter: '', source: '', limit: '20' }, closest() { return this; } };
     h.nodes.set('data-list', list); h.nodes.set('load-more', button);
     h.forms.set('form[hx-target="#data-list"]', form); h.window.TambalBanUI.init();
     const click = () => h.event('click', { elt: { closest(selector: string) { return selector === '[data-action]' ? button : null; } } });
@@ -234,12 +330,12 @@ describe("swap/history/Leaflet lifecycle", () => {
   });
   it("omits empty optional enum filters from the actual admin HTMX request", () => {
     const h = clientHarness();
-    const parameters: any = { search: '', verified: '', source: '', limit: '20' };
+    const parameters: any = { search: '', filter: '', source: '', limit: '20' };
     h.event('htmx:configRequest', { path: '/api/admin/workshops', parameters });
     expect(parameters).toEqual({ limit: '20' });
-    const active: any = { search: 'Bandung', verified: 'false', source: 'user' };
+    const active: any = { search: 'Bandung', filter: 'tanpa-foto', source: 'user' };
     h.event('htmx:configRequest', { path: '/api/admin/workshops', parameters: active });
-    expect(active).toEqual({ search: 'Bandung', verified: 'false', source: 'user' });
+    expect(active).toEqual({ search: 'Bandung', filter: 'tanpa-foto', source: 'user' });
     h.window.TambalBanUI.dispose();
   });
   it("is idempotent for preserved maps and unrelated fragment swaps", () => {

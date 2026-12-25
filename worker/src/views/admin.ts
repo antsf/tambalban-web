@@ -1,0 +1,315 @@
+// Admin screens for workshops: the review queue, the edit form and the data table.
+import { esc, layout, errorToast, successToast, checkbox, field } from "./layout";
+import { BOOST, button } from "./components";
+import { SERVICE_LABELS } from "./pages";
+import { SITE_URL, LEGACY_IMAGE_ORIGIN } from "../lib/site";
+import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
+import type { Workshop } from "../lib/supabase";
+
+const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
+const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
+/** Messages shown after a redirect, keyed by the `done` query value. */
+const DONE = new Map([["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."]]);
+const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
+
+const blank = (value: string | null | undefined) => !value?.trim();
+const shortAddress = (w: Workshop) => [w.address, w.city].filter((v) => !blank(v)).join(", ");
+const noData = (text = "Belum ada data") => `<span class="no-data">${text}</span>`;
+
+export function relativeTime(iso: string, now: Date): string {
+  const seconds = (now.getTime() - new Date(iso).getTime()) / 1000;
+  if (Number.isNaN(seconds)) return "pada waktu yang tidak tercatat";
+  if (seconds < 60) return "baru saja";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} menit lalu`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} jam lalu`;
+  if (seconds < 30 * 86_400) return `${Math.floor(seconds / 86_400)} hari lalu`;
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+}
+
+/** image_url comes from contributors: only photos in our own storage are shown or linked. */
+export function storedPhoto(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const { protocol, origin } = new URL(url, SITE_URL);
+    return protocol === "https:" && (origin === SITE_URL || origin === LEGACY_IMAGE_ORIGIN) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function missingFields(w: Workshop): string[] {
+  return [
+    blank(w.address) && "alamat",
+    blank(w.phone) && blank(w.whatsapp) && "nomor",
+    blank(w.opening_hours) && "jam",
+    !SERVICE_LABELS.some(([key]) => w[key]) && "layanan",
+    blank(w.image_url) && "foto",
+  ].filter((v): v is string => !!v);
+}
+
+function flags(item: ReviewItem): string[] {
+  const close = item.near.filter((n) => n.meters <= DUPLICATE_METERS).length;
+  return [
+    close > 0 && `${close} bengkel dalam ${DUPLICATE_METERS} m`,
+    blank(item.image_url) && "Tanpa foto",
+    blank(item.phone) && blank(item.whatsapp) && "Tanpa nomor",
+    blank(item.address) && "Alamat kosong",
+  ].filter((v): v is string => !!v);
+}
+
+function confirmSheet(id: string, title: string, text: string, confirm: string, cancel: string): string {
+  return `<dialog id="${esc(id)}" class="sheet" aria-labelledby="${esc(id)}-title" aria-describedby="${esc(id)}-text">
+    <h2 id="${esc(id)}-title">${esc(title)}</h2><p id="${esc(id)}-text">${esc(text)}</p>
+    ${confirm}<button type="button" class="btn" data-variant="outline" data-dialog-close autofocus>${esc(cancel)}</button>
+  </dialog>`;
+}
+
+const sentLine = (item: ReviewItem, now: Date) =>
+  `Dikirim ${esc(relativeTime(item.created_at, now))}${item.sender_email ? ` oleh ${esc(item.sender_email)}` : ""}`;
+
+function photoBlock(item: ReviewItem): string {
+  const photo = storedPhoto(item.image_url);
+  if (!photo) return `<p class="review-photo is-empty">${blank(item.image_url) ? "Tanpa foto" : "Foto dari alamat luar, tidak ditampilkan"}</p>`;
+  return `<a class="review-photo" href="${esc(photo)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo)}" alt="Foto ${esc(item.name)}" /><span>Buka ukuran penuh</span></a>`;
+}
+
+/** data-near-* puts the closest published workshop on the map next to this one. */
+function nearData(item: ReviewItem): string {
+  const near = item.near[0];
+  return near ? ` data-near-name="${esc(near.name)}" data-near-lat="${near.lat}" data-near-lon="${near.lon}"` : "";
+}
+
+// ---------- queue ----------
+
+function queueList(items: ReviewItem[], now: Date, opts: { currentId?: string; selecting?: boolean } = {}): string {
+  const rows = items
+    .map((item) => {
+      const photo = storedPhoto(item.image_url);
+      const summary = `<span class="queue-text">
+          <span class="queue-name">${esc(item.name)}</span>
+          <span>${esc(shortAddress(item) || "Alamat kosong")}</span>
+          <span class="queue-time">Dikirim ${esc(relativeTime(item.created_at, now))}</span>
+          <span class="flags">${flags(item).map((f) => `<span class="flag">${esc(f)}</span>`).join(" ")}</span>
+        </span>${photo ? `<img src="${esc(photo)}" alt="" width="72" height="72" loading="lazy" />` : ""}`;
+      return opts.selecting
+        ? `<li data-id="${esc(item.id)}"><label class="queue-item"><input type="checkbox" class="q-cb checkbox" data-id="${esc(item.id)}" aria-label="Pilih ${esc(item.name)}" />${summary}</label></li>`
+        : `<li data-id="${esc(item.id)}"><a class="queue-item" href="/admin?id=${esc(item.id)}"${item.id === opts.currentId ? ' aria-current="true"' : ""} ${BOOST}>${summary}</a></li>`;
+    })
+    .join("");
+  const bulk = `<div id="bulk-bar" class="bulk-bar hidden">
+      <span id="bulk-count"></span>
+      ${button("Terbitkan terpilih", { action: "bulk-publish" })}
+      ${button("Hapus terpilih", { variant: "destructive", action: "bulk-remove" })}
+      ${button("Batal", { variant: "ghost", action: "bulk-clear" })}
+    </div>
+    <label class="select-all"><input type="checkbox" data-select-all class="checkbox" />Pilih semua</label>`;
+  return `<section class="queue-list" aria-label="Daftar antrian">
+    <header class="queue-head">
+      <div><h1>Antrian</h1><p id="queue-count">${items.length} menunggu, terlama dulu</p></div>
+      <a class="back-link" href="${opts.selecting ? "/admin" : "/admin?pilih=1"}" ${BOOST}>${opts.selecting ? "Selesai" : "Pilih beberapa"}</a>
+    </header>
+    ${opts.selecting ? bulk : ""}
+    <ul id="queue">${rows}</ul>
+  </section>`;
+}
+
+/** Every field, filled or not, so a gap is visible before publishing. */
+function reviewData(item: ReviewItem): string {
+  const services = SERVICE_LABELS.filter(([key]) => item[key]).map(([, label]) => label).join(", ");
+  const fields: Array<[string, string | null]> = [
+    ["Alamat", item.address], ["Kota", item.city],
+    ["Telepon", item.phone], ["WhatsApp", item.whatsapp],
+    ["Jam buka", item.opening_hours], ["Layanan", services],
+    ["Kecamatan", item.district], ["Provinsi", item.province],
+    ["Website", item.website], ["Instagram", item.instagram],
+  ];
+  return `<dl class="review-data">${fields
+    .map(([label, value]) => `<div><dt>${label}</dt><dd>${blank(value) ? noData() : esc(value!)}</dd></div>`)
+    .join("")}</dl>`;
+}
+
+function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
+  const close = item.near.filter((n) => n.meters <= DUPLICATE_METERS);
+  const duplicate = close[0];
+  const id = esc(item.id);
+  return `<section class="review" aria-labelledby="review-title">
+    <header><h2 id="review-title">${esc(item.name)}</h2><p>${sentLine(item, now)}</p></header>
+    ${duplicate ? `<div class="duplicate">
+      <p><strong>Mungkin ganda.</strong> ${esc(duplicate.name)} sudah tayang ${Math.round(duplicate.meters)} m dari sini.${close.length > 1 ? ` Ada ${close.length - 1} lagi dalam ${DUPLICATE_METERS} m.` : ""}</p>
+      <a href="/workshops/${esc(duplicate.id)}" target="_blank" rel="noopener">Lihat ${esc(duplicate.name)} ↗</a>
+    </div>` : ""}
+    <div class="review-media">
+      ${photoBlock(item)}
+      <div class="review-map" data-map="review" data-lat="${item.lat}" data-lon="${item.lon}"${nearData(item)} role="region" aria-label="Peta posisi kiriman"></div>
+    </div>
+    <p><a class="back-link" href="https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}" target="_blank" rel="noopener">Buka di Google Maps ↗</a></p>
+    ${reviewData(item)}
+    <div class="review-foot">
+      <div class="review-actions">
+        <button type="button" class="btn" data-variant="primary" hx-post="/api/admin/submissions/${id}/publish?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">Setujui &amp; tayangkan</button>
+        <a class="btn" data-variant="outline" href="/admin/workshops/${id}/edit" ${BOOST}>Edit dulu</a>
+      </div>
+      <button type="button" class="danger-link" data-dialog-open="delete-dialog" aria-haspopup="dialog">Hapus permanen</button>
+    </div>
+    ${confirmSheet("delete-dialog", `Hapus ${item.name}?`, DELETE_TEXT,
+      `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/submissions/${id}/remove?next=${esc(nextId)}" hx-target="#toast">Hapus permanen</button>`,
+      "Jangan hapus")}
+  </section>`;
+}
+
+/** The id to open after deciding on items[index]: the following one, wrapping round; "" when it was the last. */
+function nextAfter(items: ReviewItem[], index: number): string {
+  return items.length > 1 ? items[(index + 1) % items.length].id : "";
+}
+
+export function adminQueuePage(
+  items: ReviewItem[],
+  view: { id?: string; selecting?: boolean; done?: string } = {},
+  now = new Date(),
+): string {
+  let body: string;
+  let back: { href: string; title: string; aside: string } | undefined;
+  if (!items.length) {
+    body = `${flash(view.done)}<div class="queue-done"><h1>Antrian kosong</h1>
+      <p>Semua kiriman sudah ditinjau. Sambil menunggu, rapikan data yang masih bolong.</p>
+      <a class="btn" data-variant="primary" href="/admin/data?filter=tanpa-nomor" ${BOOST}>Lihat data tanpa nomor</a></div>`;
+  } else if (view.selecting) {
+    body = queueList(items, now, { selecting: true });
+  } else {
+    // Without an id, wide screens preview the oldest and narrow screens show the list alone.
+    const found = items.findIndex((item) => item.id === view.id);
+    const index = Math.max(found, 0);
+    const gone = view.id && found < 0 ? errorToast("Kiriman itu sudah tidak ada di antrian.") : "";
+    body = `${flash(view.done)}${gone}<div class="queue-layout" data-view="${found >= 0 ? "review" : "list"}">
+      ${queueList(items, now, { currentId: items[index].id })}
+      ${reviewPanel(items[index], nextAfter(items, index), now)}
+    </div>`;
+    if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${items.length}` };
+  }
+  return layout({ title: "Antrian admin", active: "admin", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+// ---------- edit ----------
+
+export function adminEditPage(item: ReviewItem, queue: ReviewItem[] = [], now = new Date()): string {
+  const index = queue.findIndex((q) => q.id === item.id);
+  const queued = index >= 0;
+  const id = esc(item.id);
+  const home = queued ? `/admin?id=${id}` : "/admin/data";
+  const title = `Edit ${esc(item.name)}`;
+  const number = (name: "lat" | "lon", label: string) =>
+    `<div class="field"><label class="label" for="${name}">${label}</label><input id="${name}" name="${name}" type="number" step="any" class="input" value="${item[name]}" required /></div>`;
+  const save = (label: string, publish: 0 | 1, variant: "primary" | "outline") =>
+    `<button type="submit" name="publish" value="${publish}" class="btn" data-variant="${variant}">${label}</button>`;
+  const form = `<form class="review" hx-post="/api/admin/workshops/${id}?next=${queued ? esc(nextAfter(queue, index)) : ""}" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-sync="this:drop">
+    <header>${queued ? `<h2>${title}</h2>` : `<h1>${title}</h1>`}<p>${item.source === "user" ? sentLine(item, now) : "Sumber: OpenStreetMap"}</p></header>
+    <div class="review-media">
+      <div class="edit-photo">${photoBlock(item)}
+        ${blank(item.image_url) ? "" : `<label class="remove-photo"><input type="checkbox" name="remove_image" value="true" class="checkbox" />Hapus foto ini saat disimpan</label>`}
+      </div>
+      <div>
+        <div class="review-map" data-map="picker" data-pin="ban-pin" data-zoom="17" data-draggable data-lat="${item.lat}" data-lon="${item.lon}"${nearData(item)} role="region" aria-label="Peta posisi bengkel"></div>
+        <p class="field-hint">Geser pin atau klik peta kalau posisinya salah.</p>
+        <p id="pick-note" class="field-hint" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="edit-grid">
+      ${field("name", "Nama bengkel", item.name, { required: true })}
+      ${field("address", "Alamat", item.address ?? "")}
+      ${field("city", "Kota", item.city ?? "")}
+      ${field("district", "Kecamatan", item.district ?? "")}
+      ${field("province", "Provinsi", item.province ?? "")}
+      ${field("phone", "Telepon", item.phone ?? "", { type: "tel" })}
+      ${field("whatsapp", "WhatsApp", item.whatsapp ?? "", { type: "tel" })}
+      ${field("opening_hours", "Jam buka", item.opening_hours ?? "")}
+      ${field("website", "Website", item.website ?? "", { hint: "Diawali https://" })}
+      ${field("instagram", "Instagram", item.instagram ?? "")}
+      ${number("lat", "Latitude")}
+      ${number("lon", "Longitude")}
+    </div>
+    <fieldset class="edit-services"><legend>Layanan</legend>${SERVICE_LABELS.map(([key, label]) => checkbox(key, label, item[key])).join("")}</fieldset>
+    <div class="review-actions">
+      <button type="submit" name="publish" value="0" hidden></button><!-- Enter saves without publishing -->
+      ${item.verified ? save("Simpan", 0, "primary") : save("Simpan &amp; tayangkan", 1, "primary") + save("Simpan saja", 0, "outline")}
+      <a class="btn" data-variant="ghost" href="${home}" ${BOOST}>Batal</a>
+    </div>
+  </form>`;
+  const body = queued ? `<div class="queue-layout" data-view="review">${queueList(queue, now, { currentId: item.id })}${form}</div>` : form;
+  const back = { href: queued ? `/admin?id=${item.id}` : "/admin/data", title: "Edit", aside: queued ? `${index + 1} dari ${queue.length}` : "" };
+  return layout({ title: `Edit ${item.name}`, active: queued ? "admin" : "data", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+// ---------- data table ----------
+
+export interface AdminDataQuery {
+  search?: string;
+  verified?: string;
+  source?: string;
+  filter?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** `oob` marks a row that replaces itself in place after publish or unpublish. */
+function dataRow(row: Workshop, oob = false): string {
+  const id = esc(row.id);
+  const name = esc(row.name);
+  const address = shortAddress(row);
+  const missing = missingFields(row).join(", ");
+  const action = row.verified
+    ? `<button type="button" class="link-button" data-dialog-open="unpublish-${id}" aria-haspopup="dialog" aria-label="Batalkan terbit ${name}">Batalkan terbit</button>
+      ${confirmSheet(`unpublish-${row.id}`, `Batalkan terbit ${row.name}?`, UNPUBLISH_TEXT,
+        `<button type="button" class="btn" data-variant="primary" data-dialog-close hx-post="/api/admin/workshops/${id}/unpublish" hx-target="#toast">Batalkan terbit</button>`,
+        "Biarkan tayang")}`
+    : row.source === "user"
+      ? `<a class="link-button" href="/admin?id=${id}" aria-label="Tinjau ${name}" ${BOOST}>Tinjau</a>`
+      : `<button type="button" class="link-button" hx-post="/api/admin/submissions/${id}/publish" hx-target="#toast" hx-disabled-elt="this" aria-label="Tayangkan ${name}">Tayangkan</button>`;
+  return `<tr role="row" id="wksp-${id}" data-id="${id}"${oob ? ' hx-swap-oob="true"' : ""}>
+    <th role="rowheader" scope="row"><span class="data-name">${name}</span><span class="data-address">${address ? esc(address) : noData("Alamat kosong")}</span></th>
+    <td role="cell" class="data-status"><span class="status${row.verified ? " is-live" : ""}">${row.verified ? "Tayang" : "Belum tayang"}</span></td>
+    <td role="cell" class="data-missing${missing ? "" : " is-complete"}">${missing ? missing[0].toUpperCase() + missing.slice(1) : "Lengkap"}</td>
+    <td role="cell" class="data-source">${row.source === "user" ? "Pengguna" : row.source === "osm" ? "OpenStreetMap" : esc(row.source)}</td>
+    <td role="cell" class="data-actions"><a class="btn" data-variant="outline" href="/admin/workshops/${id}/edit" aria-label="Edit ${name}" ${BOOST}>Edit</a>${action}</td>
+  </tr>`;
+}
+
+export function adminDataList(rows: Workshop[]): string {
+  if (!rows.length) return `<tr role="row"><td role="cell" colspan="5" class="data-empty">Tidak ada data yang cocok.</td></tr>`;
+  return rows.map((row) => dataRow(row)).join("");
+}
+
+/** Out-of-band replacement for one row; a <tr> outside a table has to travel inside <template>. */
+export function adminDataRowUpdate(row: Workshop): string {
+  return `<template>${dataRow(row, true)}</template>`;
+}
+
+const FILTERS: Array<[string, string]> = [
+  ["", "Semua"], ["belum-tayang", "Belum tayang"], ["tanpa-nomor", "Tanpa nomor"], ["tanpa-foto", "Tanpa foto"], ["alamat-kosong", "Alamat kosong"],
+];
+const SOURCES: Array<[string, string]> = [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OpenStreetMap"]];
+
+export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string): string {
+  const limit = query.limit ?? 100;
+  const offset = query.offset ?? 0;
+  const hasMore = rows.length >= limit;
+  const chips = FILTERS.map(
+    ([value, label]) => `<label class="chip"><input type="radio" name="filter" value="${value}"${(query.filter ?? "") === value ? " checked" : ""} /><span>${label}</span></label>`,
+  ).join("");
+  const body = `
+    ${flash(done)}
+    <header class="data-head"><h1>Data bengkel</h1><p>Pilih filter untuk menemukan data yang bolong</p></header>
+    <form class="data-filters" hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" hx-trigger="submit, change">
+      <input type="hidden" name="limit" value="${limit}" />
+      <input name="search" type="search" class="input data-search" value="${esc(query.search ?? "")}" placeholder="Nama, alamat, atau kota" aria-label="Cari nama, alamat, atau kota" />
+      <fieldset class="chips"><legend class="sr-only">Saring data</legend>${chips}</fieldset>
+      <select name="source" class="select" aria-label="Filter sumber">${SOURCES.map(([v, label]) => `<option value="${v}"${(query.source ?? "") === v ? " selected" : ""}>${label}</option>`).join("")}</select>
+    </form>
+    <div id="data-wrap" class="data-table">
+      <table role="table">
+        <thead role="rowgroup"><tr role="row">${["Bengkel", "Status", "Yang kosong", "Sumber", "Tindakan"].map((h) => `<th role="columnheader" scope="col">${h}</th>`).join("")}</tr></thead>
+        <tbody role="rowgroup" id="data-list" data-offset="${offset}" data-limit="${limit}" data-exhausted="${!hasMore}">${adminDataList(rows)}</tbody>
+      </table>
+      ${button("Muat lebih banyak", { variant: "outline", action: "load-more", id: "load-more", className: "mt-4 full-width", hidden: !hasMore })}
+    </div>`;
+  return layout({ title: "Data admin", active: "data", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+}

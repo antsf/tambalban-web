@@ -36,34 +36,40 @@ const optionalHttpUrl = (max: number) =>
       message: "URL harus dimulai dengan http:// atau https://",
     });
 
-export const submissionSchema = z
-  .object({
-    name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200),
-    lat: z.coerce.number("Latitude harus berupa angka"),
-    lon: z.coerce.number("Longitude harus berupa angka"),
-    address: optionalText(500),
-    city: optionalText(100),
-    province: optionalText(100),
-    district: optionalText(100),
-    phone: optionalText(30),
-    whatsapp: optionalText(30),
-    website: optionalHttpUrl(200),
-    instagram: optionalText(100),
-    opening_hours: optionalText(100),
-    image_url: optionalHttpUrl(500),
-    motorcycle_tyres: z.coerce.boolean().optional().default(false),
-    car_tyres: z.coerce.boolean().optional().default(false),
-    truck_tyres: z.coerce.boolean().optional().default(false),
-    tubeless_repair: z.coerce.boolean().optional().default(false),
-    vulcanizer: z.coerce.boolean().optional().default(false),
-    balancing: z.coerce.boolean().optional().default(false),
-    spooring: z.coerce.boolean().optional().default(false),
-    roadside_service: z.coerce.boolean().optional().default(false),
-  })
-  .refine((v) => isInsideIndonesia(v.lat, v.lon), {
-    message: "Lokasi di luar batas wilayah Indonesia",
-    path: ["lat"],
-  });
+const workshopFields = z.object({
+  name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200),
+  lat: z.coerce.number("Latitude harus berupa angka"),
+  lon: z.coerce.number("Longitude harus berupa angka"),
+  address: optionalText(500),
+  city: optionalText(100),
+  province: optionalText(100),
+  district: optionalText(100),
+  phone: optionalText(30),
+  whatsapp: optionalText(30),
+  website: optionalHttpUrl(200),
+  instagram: optionalText(100),
+  opening_hours: optionalText(100),
+  image_url: optionalHttpUrl(500),
+  motorcycle_tyres: z.coerce.boolean().optional().default(false),
+  car_tyres: z.coerce.boolean().optional().default(false),
+  truck_tyres: z.coerce.boolean().optional().default(false),
+  tubeless_repair: z.coerce.boolean().optional().default(false),
+  vulcanizer: z.coerce.boolean().optional().default(false),
+  balancing: z.coerce.boolean().optional().default(false),
+  spooring: z.coerce.boolean().optional().default(false),
+  roadside_service: z.coerce.boolean().optional().default(false),
+});
+
+const insideIndonesia = (v: { lat: number; lon: number }) => isInsideIndonesia(v.lat, v.lon);
+const outsideMessage = { message: "Lokasi di luar batas wilayah Indonesia", path: ["lat"] };
+
+export const submissionSchema = workshopFields.refine(insideIndonesia, outsideMessage);
+
+/** The admin's edit form: a submission's rules. The photo can only be kept or removed, never set. */
+export const adminEditSchema = workshopFields
+  .omit({ image_url: true })
+  .extend({ remove_image: z.coerce.boolean().optional().default(false), publish: z.enum(["0", "1"]).default("0") })
+  .refine(insideIndonesia, outsideMessage);
 
 export type SubmissionInput = z.infer<typeof submissionSchema>;
 
@@ -87,6 +93,10 @@ export const adminDataQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional().default(100),
   offset: z.coerce.number().int().min(0).optional().default(0),
 });
+
+export const DATA_FILTERS = ["belum-tayang", "tanpa-nomor", "tanpa-foto", "alamat-kosong"] as const;
+/** The web Data page only; /api/v2 keeps adminDataQuerySchema. */
+export const adminDataViewSchema = adminDataQuerySchema.extend({ filter: z.enum(DATA_FILTERS).optional() });
 
 export const adminUsersQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),

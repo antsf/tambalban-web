@@ -12,8 +12,10 @@ export function card(body: string, className = "", id?: string): string {
 export function pageHeading(title: string, description: string): string {
   return `<header class="page-heading"><h1>${esc(title)}</h1><p>${esc(description)}</p></header>`;
 }
+/** In-app navigation: swap the page shell instead of reloading. */
+export const BOOST = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"';
 export function navLink(href: string, label: string, current: boolean, logout = false): string {
-  return `<a href="${esc(href)}" class="nav-link"${current ? ' aria-current="page"' : ""}${logout ? ' hx-boost="false"' : ' hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"'}>${esc(label)}</a>`;
+  return `<a href="${esc(href)}" class="nav-link"${current ? ' aria-current="page"' : ""}${logout ? ' hx-boost="false"' : ` ${BOOST}`}>${esc(label)}</a>`;
 }
 export function field(id: string, label: string, value: string, opts: { type?: string; placeholder?: string; required?: boolean; hint?: string; autocomplete?: string } = {}): string {
   return `<div class="field"><label class="label" for="${esc(id)}">${esc(label)}</label>

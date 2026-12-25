@@ -193,14 +193,15 @@ export function toWorkshop(r: WorkshopRowD1): Workshop {
   };
 }
 
-const WORKSHOP_SELECT_D1 = [
+const WORKSHOP_COLUMNS = [
   "id", "name", "lat", "lon", "address", "city", "province", "district",
   "phone", "whatsapp", "website", "instagram", "opening_hours", "image_url",
   "source", "verified", "verified_at",
   "motorcycle_tyres", "car_tyres", "truck_tyres", "tubeless_repair",
   "vulcanizer", "balancing", "spooring", "roadside_service",
   "created_at", "updated_at",
-].join(", ");
+];
+const WORKSHOP_SELECT_D1 = WORKSHOP_COLUMNS.join(", ");
 
 // Supabase's equivalent (fetchVerifiedWorkshops in supabase.ts) has no explicit cap — the
 // sitemap and unbounded map view both rely on getting every verified row back. 1000 covers
@@ -389,10 +390,99 @@ export async function fetchUnverifiedD1(env: Env): Promise<UnverifiedWorkshopD1[
   return results;
 }
 
+/** A workshop as the web admin screens need it: every column plus who sent it. */
+export interface AdminWorkshopD1 extends WorkshopRowD1 {
+  user_id: string | null;
+  sender_email: string | null;
+}
+
+const ADMIN_SELECT_D1 = `SELECT ${WORKSHOP_COLUMNS.map((c) => `t.${c}`).join(", ")}, t.user_id, u.email AS sender_email
+  FROM tambal_ban t LEFT JOIN users u ON u.id = t.user_id`;
+
+/** The web review queue: the same rows as fetchUnverifiedD1, with photo, services and sender. */
+export async function fetchQueueD1(env: Env): Promise<AdminWorkshopD1[]> {
+  const { results } = await env.DB.prepare(
+    `${ADMIN_SELECT_D1} WHERE t.source = 'user' AND t.verified = 0 ORDER BY t.created_at ASC`,
+  ).all<AdminWorkshopD1>();
+  return results;
+}
+
+export async function fetchAdminWorkshopD1(env: Env, id: string): Promise<AdminWorkshopD1 | null> {
+  const row = await env.DB.prepare(`${ADMIN_SELECT_D1} WHERE t.id = ?`).bind(id).first<AdminWorkshopD1>();
+  return row ?? null;
+}
+
+export interface NearbyRowD1 {
+  for_id: string;
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/**
+ * Published workshops in a box of about 550 m around one row, or around every queued row; the
+ * caller measures the real distance. Selected by condition, not an id list: D1 allows 100 parameters.
+ */
+export async function fetchNearbyPublishedD1(env: Env, id?: string): Promise<NearbyRowD1[]> {
+  const statement = env.DB.prepare(
+    `SELECT s.id AS for_id, v.id, v.name, v.lat, v.lon FROM tambal_ban s
+     JOIN tambal_ban v ON v.verified = 1 AND v.id != s.id
+       AND v.lat BETWEEN s.lat - 0.005 AND s.lat + 0.005 AND v.lon BETWEEN s.lon - 0.005 AND s.lon + 0.005
+     WHERE ${id ? "s.id = ?" : "s.source = 'user' AND s.verified = 0"}`,
+  );
+  const { results } = await (id ? statement.bind(id) : statement).all<NearbyRowD1>();
+  return results;
+}
+
+export interface WorkshopEditInput extends Omit<WorkshopSubmissionInput, "image_url"> {
+  remove_image: boolean;
+  publish: boolean;
+}
+
+/**
+ * Admin edit. One statement, so an edit and its publish cannot half-apply. source and user_id are
+ * not listed, so no request can change them; image_url can only be kept or cleared.
+ */
+export async function updateWorkshopD1(env: Env, id: string, d: WorkshopEditInput): Promise<void> {
+  const publish = d.publish ? 1 : 0;
+  await env.DB.prepare(
+    `UPDATE tambal_ban SET name = ?, lat = ?, lon = ?, address = ?, city = ?, province = ?, district = ?,
+       phone = ?, whatsapp = ?, website = ?, instagram = ?, opening_hours = ?,
+       motorcycle_tyres = ?, car_tyres = ?, truck_tyres = ?, tubeless_repair = ?,
+       vulcanizer = ?, balancing = ?, spooring = ?, roadside_service = ?,
+       image_url = CASE WHEN ? = 1 THEN NULL ELSE image_url END,
+       verified = CASE WHEN ? = 1 THEN 1 ELSE verified END,
+       verified_at = CASE WHEN ? = 1 THEN ? ELSE verified_at END
+     WHERE id = ?`,
+  )
+    .bind(
+      d.name, d.lat, d.lon, d.address ?? null, d.city ?? null, d.province ?? null, d.district ?? null,
+      d.phone ?? null, d.whatsapp ?? null, d.website ?? null, d.instagram ?? null, d.opening_hours ?? null,
+      d.motorcycle_tyres ? 1 : 0, d.car_tyres ? 1 : 0, d.truck_tyres ? 1 : 0, d.tubeless_repair ? 1 : 0,
+      d.vulcanizer ? 1 : 0, d.balancing ? 1 : 0, d.spooring ? 1 : 0, d.roadside_service ? 1 : 0,
+      d.remove_image ? 1 : 0, publish, publish, new Date().toISOString(), id,
+    )
+    .run();
+}
+
+/** Admin: take a row off the public map and the Android app. Nothing is deleted. */
+export async function unpublishWorkshopD1(env: Env, id: string): Promise<void> {
+  await env.DB.prepare("UPDATE tambal_ban SET verified = 0 WHERE id = ?").bind(id).run();
+}
+
+/** "Missing" means NULL or blank; a number counts if either phone or WhatsApp is filled. */
+const MISSING_SQL = {
+  nomor: "TRIM(COALESCE(phone, '')) = '' AND TRIM(COALESCE(whatsapp, '')) = ''",
+  foto: "TRIM(COALESCE(image_url, '')) = ''",
+  alamat: "TRIM(COALESCE(address, '')) = ''",
+};
+export type MissingField = keyof typeof MISSING_SQL;
+
 /** Admin: list every row in tambal_ban, filtered/paginated — mirrors fetchAllWorkshops in supabase.ts. */
 export async function fetchAllWorkshopsD1(
   env: Env,
-  opts: { search?: string; verified?: boolean; source?: string; limit?: number; offset?: number } = {},
+  opts: { search?: string; verified?: boolean; source?: string; missing?: MissingField; limit?: number; offset?: number } = {},
 ): Promise<WorkshopRowD1[]> {
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -402,6 +492,7 @@ export async function fetchAllWorkshopsD1(
     params.push(escaped, escaped, escaped);
   }
   if (opts.verified !== undefined) conditions.push(`verified = ${opts.verified ? 1 : 0}`);
+  if (opts.missing) conditions.push(`(${MISSING_SQL[opts.missing]})`);
   if (opts.source) {
     conditions.push("source = ?");
     params.push(opts.source);
@@ -414,7 +505,7 @@ export async function fetchAllWorkshopsD1(
   return results;
 }
 
-/** Admin: flip verified=1 and stamp verified_at. One-way — there is no un-publish route. */
+/** Admin: flip verified=1 and stamp verified_at. */
 export async function publishWorkshopD1(env: Env, id: string): Promise<void> {
   await env.DB.prepare("UPDATE tambal_ban SET verified = 1, verified_at = ? WHERE id = ?")
     .bind(new Date().toISOString(), id)

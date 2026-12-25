@@ -127,11 +127,27 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Completeness meter | New | 0–6 | Number in text, bar is decorative |
 | Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; marker number = list number |
 | Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
-| Queue item (admin) | New | kind, age, warning, selected | |
-| Review panel (admin) | New | per kind | Warnings first, then map, then diff |
+| Queue item (admin) | Exists (new workshops) | selected, selectable, flags, photo; **new** kind | Oldest first |
+| Review panel (admin) | Exists (new workshops); per kind is new | with/without photo, possible duplicate | Warnings first, then photo and map, then every field |
+| Edit form (admin) | Exists | waiting, published | Sticky actions; the pin can be dragged, lat/lon are typed |
+| Data table (admin) | Exists | published, waiting; missing fields; per-row actions | Cards below 960 px |
+| Confirmation sheet (admin) | Exists | destructive, plain | Native `<dialog>`; bottom sheet below 960 px, focus starts on cancel |
 | Diff table (admin) | New | unchanged, changed (tint), missing (`—`) | Checkbox per row with an `aria-label` naming the field |
 | Toast | Exists | success, error | Polite live region |
 | Empty state | New | | Says what is missing and offers the next action |
+
+### Admin screens
+
+`worker/src/views/admin.ts`. Same tokens as the public site, with `size.content-max-admin`.
+
+- Header: wordmark, **Admin**, tabs *Antrian, Data, Pengguna, Ulasan*, *Keluar*. Below 960 px the tabs
+  get their own row, and the review and edit screens show a back bar with the position (*1 dari 4*) instead.
+- One yellow action: *Setujui & tayangkan*, *Simpan & tayangkan* (or *Simpan* when already published).
+- *Hapus permanen* is a red text link away from the other buttons; the sheet names the workshop and
+  says it cannot be undone.
+- Missing values read *Belum ada data* in the warning colors. Flags: *1 bengkel dalam 100 m*, *Tanpa
+  foto*, *Tanpa nomor*, *Alamat kosong*.
+- Contributor photos are shown only from our own storage (R2 or the old Supabase bucket).
 
 ## 4. Content guidelines
 

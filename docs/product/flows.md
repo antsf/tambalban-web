@@ -61,6 +61,15 @@ Rule: one open request per user per workshop per kind. A second one replaces the
 
 ## 5. Moderate (F6–F9)
 
+**Built today (new workshops only).** `/admin` lists waiting user submissions, oldest first, beside a
+review panel (narrow screens: list, then review). The panel warns about a published workshop within
+100 m and shows the photo, a map with that workshop, and every field. Actions: *Setujui & tayangkan*,
+*Edit dulu* (all fields, pin, services, remove the photo; then *Simpan & tayangkan* or *Simpan saja*)
+and *Hapus permanen*; after a decision the next submission opens. `/admin/data` lists every workshop
+with the filters *Belum tayang, Tanpa nomor, Tanpa foto, Alamat kosong* and by source; *Batalkan
+terbit* takes one off the map (data kept, *Tayangkan* puts it back). An edit overwrites the old values:
+there is no history yet. The rest of this section is the target (M4, M5a, M5).
+
 1. Admin opens `/admin` → unified queue, oldest first, filter chips with counts.
 2. Selecting an item opens the review panel:
    - Warnings first (nearby duplicate, repeated closure reports, large pin move).
