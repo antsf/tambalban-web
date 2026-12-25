@@ -1,4 +1,5 @@
 import { esc } from "./escape";
+import { PLAY_URL } from "../lib/site";
 
 // Small typed string renderers, composed by Hono pages. `body` is authored HTML;
 // user-facing text and attribute values always pass through esc, never a DSL.
@@ -28,9 +29,23 @@ export function checkbox(id: string, label: string, checked: boolean): string {
 export function notice(message: string, kind: "error" | "success"): string {
   return `<div class="alert notice-${kind}"${kind === "error" ? ' role="alert"' : ' role="status"'}><p>${esc(message)}</p></div>`;
 }
-export function navigationDrawer(links: string): string {
-  return `<dialog id="nav-mobile" class="drawer" data-side="right" aria-labelledby="nav-mobile-title">
-    <div class="navigation-drawer"><header><h2 id="nav-mobile-title">Navigasi</h2><button type="button" class="btn" data-variant="ghost" data-dialog-close aria-label="Tutup menu" autofocus>Tutup ×</button></header>
-      <nav aria-label="Navigasi seluler">${links}</nav><p>Temukan lokasi. Hubungi bengkel langsung.</p></div>
-  </dialog>`;
+const icon = (paths: string, size = 22) =>
+  `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const TABS = [
+  ["/", "Peta", "home", '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'],
+  ["/daftar", "Daftar", "daftar", '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'],
+  ["/profil", "Profil", "profil", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4-6.5 8-6.5s7 2 8 6.5"/>'],
+];
+/** Phone navigation (under 960px). It sits inside #page-shell so a boosted swap keeps the current tab right. */
+export function bottomNav(active: string): string {
+  return `<nav class="bottom-nav" aria-label="Navigasi utama">${TABS.map(([href, label, key, paths]) =>
+    `<a href="${href}" class="tab"${active === key ? ' aria-current="page"' : ""} ${BOOST}><span class="tab-icon">${icon(paths)}</span>${label}</a>`).join("")}</nav>`;
+}
+/** Icon only on phones, with "Kembali" from 960px. ui.js goes back in history when it can. */
+export function backLink(href = "/"): string {
+  return `<a class="page-back" href="${esc(href)}" data-action="back" ${BOOST}>${icon('<path d="M15 5l-7 7 7 7"/>', 24)}<span>Kembali</span></a>`;
+}
+/** Google's official badge file, unaltered: brand rules forbid redrawing it. */
+export function playBadge(): string {
+  return `<a class="play-badge" href="${PLAY_URL}" rel="noopener"><img src="/google-play-badge-id.png" width="145" height="56" alt="Dapatkan di Google Play" loading="lazy" /></a>`;
 }

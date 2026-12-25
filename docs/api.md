@@ -146,6 +146,7 @@ was migrated).
 |---|---|---|
 | `email` | string | valid email, max 254 chars |
 | `password` | string | min 8, max 200 chars |
+| `next` | string | optional; only `"/profil"` changes the redirect |
 
 **Example Request:**
 ```json
@@ -154,7 +155,7 @@ POST /api/auth/register
 ```
 
 **Response:** **HTML fragment** (HTMX `#toast` target), not JSON.
-- Success: 200, sets `tb_access_token` cookie (a D1 session token, not a JWT), `HX-Redirect: /submit`.
+- Success: 200, sets `tb_access_token` cookie (a D1 session token, not a JWT), `HX-Redirect: /submit` (`/profil` when `next` is `"/profil"`).
 - Failure: 400, HTML error toast (e.g. `"Format email tidak valid"` or `"Email sudah terdaftar"`).
 
 **Side effects:** Creates a row in D1's `users` table.
@@ -167,10 +168,10 @@ Public. Logs in an existing contributor.
 
 **Content-Type:** `application/json`
 
-**Request Body:** same shape as register — `{ "email": string, "password": string }`.
+**Request Body:** same shape as register — `{ "email": string, "password": string, "next"?: "/profil" }`.
 
 **Response:** HTML fragment.
-- Success: 200, sets `tb_access_token` cookie, `HX-Redirect: /submit`.
+- Success: 200, sets `tb_access_token` cookie, `HX-Redirect: /submit` (`/profil` when `next` is `"/profil"`).
 - Failure: 400, HTML error toast (`"Email/password salah"` or the Zod message).
 
 **Side effects:** None beyond the cookie.
@@ -504,6 +505,7 @@ Admin-only. Same contract as bulk publish, but deletes the given rows.
 
 ## HTML Pages (not API, served by the same worker)
 
-`/`, `/login`, `/register`, `/submit`, `/admin/login`, `/admin`, `/admin/data`,
+`/`, `/daftar` (`?q=` searches name, address or area; 50 rows), `/profil` (signed in, otherwise
+`/login?next=/profil`), `/login`, `/register`, `/submit`, `/offline`, `/admin/login`, `/admin`, `/admin/data`,
 `/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
-reading and writing through the API routes documented above.
+reading and writing through the API routes documented above. `/sw.js` is the service worker.

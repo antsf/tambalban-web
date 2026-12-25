@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Phones get *Peta*, *Daftar* and *Profil* tabs at the bottom. Detail, add, sign-in and register
+  pages have a back button, and the detail actions and the submit button stay at the bottom of the
+  screen.
+- *Daftar* (`/daftar`): search by name, address or area. *Profil* (`/profil`): account, *Tambah
+  bengkel*, the Android app and *Keluar*; signing in from it comes back to it.
+- The site can be installed on a phone: PNG and maskable icons, an offline page, and a service worker
+  that stores static files only.
+- Google Play badge in the desktop header and on Profil.
 - The footer names the running build: `TambalBan Web versi <version> (<commit>)`.
 - Admin review screen: the queue sits beside one submission with its photo, a map, every field
   (*Belum ada data* where empty) and a warning when a published workshop is within 100 m. After a
@@ -18,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- The header menu drawer is gone. From 960 px the header shows *Peta*, *Tambah bengkel*, *Masuk* or
+  *Profil*, and the Play badge; *Keluar* moved to *Profil*. An admin session gets one *Admin* link.
 - Admin screens work on a phone, and *Hapus permanen* is now only in the review queue, with a
   confirmation that says it cannot be undone.
 - Softer tyre-sign look, replacing the neo-brutalist styling that was live in between: rounded

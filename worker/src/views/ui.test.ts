@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
 import { runInNewContext } from "node:vm";
 import { layout, field, checkbox, errorToast } from "./layout";
-import { homePage, loginPage, registerPage, submitPage } from "./pages";
+import { daftarPage, homePage, loginPage, offlinePage, profilPage, registerPage, submitPage, workshopDetailPage } from "./pages";
 import { adminQueuePage, adminAllDataPage, adminEditPage, missingFields, relativeTime, storedPhoto } from "./admin";
 import type { ReviewItem } from "../lib/moderation";
 
@@ -143,11 +143,11 @@ describe("shared Basecoat rendering", () => {
     expect(pages).not.toContain('openstreetmap.org/?mlat');
     expect(pages).not.toMatch(/ text-sm focus:border-brand-primary/);
   });
-  it("self-hosts pinned official assets and loads only core + the used drawer module", () => {
+  it("self-hosts pinned official assets and loads only the core module", () => {
     const html = layout({ title: "Peta", active: "home" }, "<p>Content</p>");
     expect(html).toContain('/vendor/basecoat/1.0.2/basecoat.cdn.min.css');
     expect(html).toContain('/vendor/basecoat/1.0.2/basecoat.min.js');
-    expect(html).toContain('/vendor/basecoat/1.0.2/drawer.min.js');
+    expect(html).not.toContain('drawer.min.js');
     expect(html).not.toContain('all.min.js');
     expect(html).toContain('<script src="/ui.js" defer');
     expect(html).toContain('id="page-shell"');
@@ -160,14 +160,6 @@ describe("shared Basecoat rendering", () => {
     for (const html of [homePage(), loginPage(), adminQueuePage([])]) {
       expect(html).toContain(`TambalBan Web versi ${version} (dev)`);
     }
-  });
-  it("provides a modal mobile drawer with keyboard/focus semantics and current navigation", () => {
-    const html = layout({ title: "Masuk", active: "login" }, "");
-    expect(html).toContain('<dialog id="nav-mobile" class="drawer"');
-    expect(html).toContain('aria-controls="nav-mobile"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-current="page"');
-    expect(html).toContain('data-dialog-close');
   });
   it("sets the legacy layer order before official CSS and applies brand overrides afterwards", () => {
     const html = homePage();
@@ -265,6 +257,16 @@ function clientHarness() {
 }
 
 describe("swap/history/Leaflet lifecycle", () => {
+  it("says so when an in-app page load fails, since the old page stays", () => {
+    const h = clientHarness();
+    const toast = h.node('toast') as { innerHTML?: string };
+    h.nodes.set('toast', toast);
+    h.event('htmx:responseError', { target: { id: 'data-list' } });
+    expect(toast.innerHTML).toBeUndefined();
+    h.event('htmx:responseError', { target: { id: 'page-shell' } });
+    expect(toast.innerHTML).toContain('Halaman tidak bisa dimuat');
+    h.window.TambalBanUI.dispose();
+  });
   it("uploads a contributor photo even when no Leaflet picker exists", async () => {
     const h = clientHarness();
     const form = { ...h.node('submission'), elements: [] };
@@ -412,5 +414,76 @@ describe("swap/history/Leaflet lifecycle", () => {
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('javascript:');
     h.window.TambalBanUI.dispose();
+  });
+});
+
+describe("installable web frame", () => {
+  const tabs = (html: string) => /<nav class="bottom-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const workshop = { ...submission, verified: true };
+  const user = { email: "warga@example.test", full_name: null, username: null };
+
+  it("gives phones three tabs inside the swapped shell, with the current one marked", () => {
+    for (const [html, current] of [[homePage(), "/"], [daftarPage("", [], { email: null, admin: false }), "/daftar"], [profilPage(user, false), "/profil"]] as const) {
+      const nav = tabs(html);
+      expect(nav).toContain('aria-label="Navigasi utama"');
+      expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/", "/daftar", "/profil"]);
+      expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
+      expect(nav).toContain(`href="${current}" class="tab" aria-current="page"`);
+      expect(html.indexOf('id="page-shell"')).toBeLessThan(html.indexOf('class="bottom-nav"'));
+      expect(html).toContain("viewport-fit=cover");
+    }
+  });
+  it("drops the tabs for a back button on detail, add, sign-in and register", () => {
+    const pages = [workshopDetailPage(workshop), workshopDetailPage(null), submitPage(null), submitPage("warga@example.test"), loginPage(), registerPage()];
+    for (const html of pages) {
+      expect(tabs(html)).toBe("");
+      expect(html).toContain('class="page-back"');
+      expect(html).toContain('data-action="back"');
+    }
+    expect(workshopDetailPage(workshop)).toContain('class="contact-links aksi action-bar"');
+    expect(submitPage("warga@example.test")).toContain('<div class="action-bar">');
+  });
+  it("keeps a desktop header with the Play badge, and admin links only for admins", () => {
+    const header = (html: string) => /<header class="site-header public-header">[\s\S]*?<\/header>/.exec(html)![0];
+    const guest = header(homePage());
+    expect(guest).toContain("https://play.google.com/store/apps/details?id=com.tambal_ban");
+    expect(guest).toContain('alt="Dapatkan di Google Play"');
+    expect(guest).toContain(">Masuk</a>");
+    expect(guest).not.toContain(">Keluar</a>");
+    expect(header(homePage({ email: "warga@example.test", admin: false }))).toContain(">Profil</a>");
+    expect(homePage()).not.toContain('href="/admin"');
+    const admin = homePage({ email: null, admin: true });
+    expect(header(admin)).toContain(">Admin</a>");
+    expect(admin).toContain(">Halaman admin</a>");
+  });
+  it("lists search results with escaped text and an honest empty, failed or idle state", () => {
+    const session = { email: null, admin: false };
+    const hostile = { ...workshop, name: "<img src=x>", address: null, city: null };
+    const found = daftarPage('"><b>', [hostile], session, { more: true });
+    expect(found).toContain("&lt;img src=x&gt;");
+    expect(found).not.toContain("<img src=x>");
+    expect(found).toContain('value="&quot;&gt;&lt;b&gt;"');
+    expect(found).toContain("Menampilkan 1 pertama");
+    expect(found).not.toContain("Belum ada data");
+    expect(daftarPage("zzz", [], session)).toContain("Belum tercatat");
+    expect(daftarPage("zzz", [], session, { failed: true })).toContain('role="alert"');
+    expect(daftarPage("", [], session)).toContain("Cari kota atau nama bengkel");
+  });
+  it("shows the account, the app link and Keluar on Profil", () => {
+    const html = profilPage({ email: "warga@example.test", full_name: "<Budi>", username: null }, false);
+    expect(html).toContain("&lt;Budi&gt;");
+    expect(html).toContain('aria-hidden="true">&lt;</span>');
+    expect(html).toContain('href="/api/auth/logout" hx-boost="false"');
+    expect(html).toContain("Aplikasi Android");
+    expect(html).toMatch(/<main[^>]*hx-history="false"/);
+  });
+  it("keeps the offline page free of network scripts", () => {
+    expect(offlinePage()).not.toContain("<script");
+    expect(offlinePage()).toContain("Coba lagi");
+  });
+  it("sends Profil visitors back to Profil after signing in, and only there", () => {
+    expect(loginPage(undefined, undefined, "/profil")).toContain('name="next" value="/profil"');
+    expect(loginPage(undefined, undefined, "/profil")).toContain('href="/register?next=/profil"');
+    expect(loginPage()).not.toContain('name="next"');
   });
 });

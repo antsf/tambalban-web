@@ -39,7 +39,7 @@ Replaces the neo-brutalism rules of 2026-12-23: same colors and motifs, softer s
   kilometre post, the blue focus ring (`color.focus`).
 - Text contrast 7:1 or better.
 - **Version line:** `TambalBan Web versi <worker/package.json version> (<commit>)` at 12 px in the
-  footer, also on the sign-in page; it moves into Profil when that page exists. Not a button.
+  footer of every page, Profil and the sign-in page included. Not a button.
   `scripts/wrangler.mjs` bakes the commit in (`GITHUB_SHA`, else git, else `dev`).
 
 ## 2. Tokens
@@ -103,9 +103,9 @@ Current CSS still uses 11 px and 10 px in a few places (`.eyebrow`, `.map-captio
 ### Elevation and motion
 
 - Surfaces are separated by borders, not shadows. Shadows only for things that float: `shadow.overlay`
-  (toast, popup, map controls, floating buttons) and `shadow.drawer`.
+  (toast, popup, map controls, floating buttons).
 - Motion explains a change of state, never decorates: `duration.fast` selection, `duration.base` toast,
-  `duration.slow` drawer, all `easing.out`. Everything respects `prefers-reduced-motion`.
+  all `easing.out`. Everything respects `prefers-reduced-motion`.
 
 ## 3. Components
 
@@ -117,7 +117,11 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Field (label + input + hint) | Exists | default, focus, invalid (message below, `aria-invalid`), read-only | Label always visible; placeholder is an example, never the label |
 | Checkbox | Exists | checked, unchecked, disabled | Whole row is the hit target |
 | Notice | Exists | `error`, `success`; **new** `warning`, `info` | `role="alert"` only for errors |
-| Navigation link / drawer | Exists | current (`aria-current`) | Native `<dialog>` drawer |
+| Navigation link | Exists | current (`aria-current`) | Desktop header and admin tabs |
+| Bottom nav | Exists | current (`aria-current`) | Peta, Daftar, Profil. Below 960 px; current tab has a yellow pill behind its icon |
+| Back button | Exists | | Icon only below 960 px (named *Kembali*); goes back in history when the previous page is ours |
+| Action bar | Exists | | Below 960 px the page's actions stay at the bottom of the screen |
+| Google Play badge | Exists | | Google's official file, never redrawn or recolored; desktop header and Profil |
 | Page heading | Exists | | |
 | Card | Exists | | Border, no shadow |
 | Filter chip | New | off, on (`aria-pressed`), with count | Toggle buttons, not checkboxes |
@@ -135,6 +139,16 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Diff table (admin) | New | unchanged, changed (tint), missing (`—`) | Checkbox per row with an `aria-label` naming the field |
 | Toast | Exists | success, error | Polite live region |
 | Empty state | New | | Says what is missing and offers the next action |
+
+### Phone and installable web
+
+- Below 960 px there is no header. Peta, Daftar and Profil use the bottom nav. Detail, add, sign-in
+  and register show a back button instead, and detail and add keep their actions in an action bar.
+- From 960 px: header with *Peta*, *Tambah bengkel*, *Masuk* (*Profil* when signed in) and the Play
+  badge. An admin session also gets one *Admin* link (header, and footer on phones).
+- Manifest icons: SVG, 192, 512 and a maskable 512.
+- The service worker (`/sw.js`, cache named after the commit) stores static files only, network first.
+  A page that cannot load shows `/offline`. Pages, `/api/*` and photos are never stored.
 
 ### Admin screens
 
@@ -179,10 +193,10 @@ Required on every screen:
 no Tailwind 4 migration.
 
 **Components.** Small typed string renderers in `components.ts`. User values always pass through
-`views/escape.ts`. Use real Basecoat classes (`btn`, `card`, `input`, `checkbox`, `alert`, `badge`,
-`drawer`) and its `data-variant` API.
+`views/escape.ts`. Use real Basecoat classes (`btn`, `card`, `input`, `checkbox`, `alert`, `badge`)
+and its `data-variant` API.
 
-**Assets.** `worker/scripts/build-ui.mjs` copies the exact `basecoat-css@1.0.2` build, core JS, drawer JS and
+**Assets.** `worker/scripts/build-ui.mjs` copies the exact `basecoat-css@1.0.2` build, core JS and
 licence into `public/vendor/basecoat/1.0.2` with a hash manifest. Do not recompile or imitate Basecoat; do
 not load `all.js`.
 

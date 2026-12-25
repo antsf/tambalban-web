@@ -27,10 +27,15 @@ import {
   loginPage,
   registerPage,
   submitPage,
+  daftarPage,
+  profilPage,
+  offlinePage,
   adminLoginPage,
   adminUsersPage,
   adminReviewsPage,
 } from "./views/pages";
+import { serviceWorkerSource } from "./views/service-worker";
+import { BUILD_ID } from "./lib/version";
 import { adminQueuePage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
@@ -107,18 +112,47 @@ app.get("/workshops/:id", async (c) => {
   }
 });
 
+/** Sign-in can return to Profil; any other value lands on the add form, so there is no open redirect. */
+const returnTo = (next: unknown) => (next === "/profil" ? "/profil" : "/submit");
+const asNext = (next: unknown) => (next === "/profil" ? "/profil" : undefined);
+
 app.get("/login", async (c) => {
   const s = await getSession(c);
-  if (s.email) return c.redirect("/submit");
+  if (s.email) return c.redirect(returnTo(c.req.query("next")));
   const flash = c.req.query("registered") === "1" ? successToast("Akun dibuat. Cek email untuk konfirmasi, lalu masuk.") : "";
-  return c.html(loginPage(flash, { email: null, admin: s.admin }));
+  return c.html(loginPage(flash, { email: null, admin: s.admin }, asNext(c.req.query("next"))));
 });
 
 app.get("/register", async (c) => {
   const s = await getSession(c);
-  if (s.email) return c.redirect("/submit");
-  return c.html(registerPage(undefined, { email: null, admin: s.admin }));
+  if (s.email) return c.redirect(returnTo(c.req.query("next")));
+  return c.html(registerPage(undefined, { email: null, admin: s.admin }, asNext(c.req.query("next"))));
 });
+
+app.get("/daftar", async (c) => {
+  const s = await getSession(c);
+  const q = (c.req.query("q") ?? "").trim().slice(0, 100);
+  const session = { email: s.email, admin: s.admin };
+  if (!q) return c.html(daftarPage("", [], session));
+  try {
+    const rows = await d1.searchPublishedD1(c.env, q, 50);
+    return c.html(daftarPage(q, rows.slice(0, 50).map(d1.toWorkshop), session, { more: rows.length > 50 }));
+  } catch {
+    return c.html(daftarPage(q, [], session, { failed: true }), 502);
+  }
+});
+
+app.get("/profil", async (c) => {
+  const user = await getD1SessionUser(c);
+  if (!user) return c.redirect("/login?next=/profil");
+  return c.html(profilPage(user, await requireAdmin(c)));
+});
+
+// ---------- installable web app ----------
+
+app.get("/sw.js", (c) => c.body(serviceWorkerSource(BUILD_ID), 200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" }));
+
+app.get("/offline", (c) => c.html(offlinePage()));
 
 app.get("/submit", async (c) => {
   const s = await getSession(c);
@@ -198,6 +232,7 @@ app.get("/admin/reviews", async (c) => {
 app.get("/sitemap.xml", async (c) => {
   const urls = [
     { path: "/", priority: "1.0", changefreq: "daily" },
+    { path: "/daftar", priority: "0.7", changefreq: "daily" },
     { path: "/submit", priority: "0.8", changefreq: "monthly" },
     { path: "/login", priority: "0.3", changefreq: "monthly" },
     { path: "/register", priority: "0.3", changefreq: "monthly" },
@@ -305,7 +340,7 @@ app.get("/api/geocode", async (c) => {
  * always logs the new account in immediately, unlike the old Supabase Auth flow.
  *
  * @body { email, password } - loginSchema
- * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit
+ * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit, or /profil when the body says `next: "/profil"`
  * @returns 400 - HTML error toast - validation failure or email already registered
  * @sideeffect Inserts a row into D1 `users` (shared with the Android app)
  */
@@ -324,7 +359,7 @@ app.post("/api/auth/register", async (c) => {
   const user = await d1.createUser(c.env, parsed.data.email, passwordHash);
   const session = await d1.createSession(c.env, user.id);
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
-  c.header("HX-Redirect", "/submit");
+  c.header("HX-Redirect", returnTo((body as { next?: unknown }).next));
   return c.html(successToast("Akun dibuat. Selamat datang!"));
 });
 
@@ -336,7 +371,7 @@ app.post("/api/auth/register", async (c) => {
  * migrate-on-first-login fallback, same logic as /api/v2/auth/login.
  *
  * @body { email, password } - loginSchema
- * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit
+ * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit, or /profil when the body says `next: "/profil"`
  * @returns 400 - HTML error toast - bad credentials or validation failure
  * @sideeffect None beyond the cookie (may lazily backfill password_hash for a migrated user)
  */
@@ -363,7 +398,7 @@ app.post("/api/auth/login", async (c) => {
 
   const session = await d1.createSession(c.env, found.id);
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
-  c.header("HX-Redirect", "/submit");
+  c.header("HX-Redirect", returnTo((body as { next?: unknown }).next));
   return c.html(successToast("Masuk berhasil."));
 });
 

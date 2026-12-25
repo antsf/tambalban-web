@@ -13,7 +13,7 @@ if (pkg.name !== 'basecoat-css' || pkg.version !== expectedVersion) {
 }
 const output = join(root, 'public/vendor/basecoat', expectedVersion);
 await mkdir(output, { recursive: true });
-const files = ['dist/basecoat.cdn.min.css', 'dist/js/basecoat.min.js', 'dist/js/drawer.min.js', 'LICENSE.md'];
+const files = ['dist/basecoat.cdn.min.css', 'dist/js/basecoat.min.js', 'LICENSE.md'];
 const manifest = { package: pkg.name, version: expectedVersion, files: {} };
 for (const file of files) {
   const name = file.split('/').pop();

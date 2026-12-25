@@ -1,6 +1,7 @@
 import { esc, layout, errorToast, field, checkbox } from "./layout";
-import { button, card, pageHeading } from "./components";
+import { BOOST, backLink, button, card, pageHeading, playBadge } from "./components";
 import { SITE_URL } from "../lib/site";
+import { VERSION_LABEL } from "../lib/version";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -216,7 +217,7 @@ export function workshopDetailPage(
   if (!w) {
     return layout(
       { title: "Bengkel tidak ditemukan", active: "", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined },
-      `<div class="mx-auto max-w-md rounded-xl border border-brand-divider bg-white p-8 text-center"><h1 class="font-disp tracking-tight mb-2 text-xl font-semibold">Bengkel tidak ditemukan</h1><p class="mb-6 text-sm text-brand-textSecondary">Data tidak tersedia atau belum terverifikasi.</p><a href="/" class="inline-block rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Kembali ke peta</a></div>`,
+      `<div class="auth-page">${backLink()}</div><div class="mx-auto max-w-md rounded-xl border border-brand-divider bg-white p-8 text-center"><h1 class="font-disp tracking-tight mb-2 text-xl font-semibold">Bengkel tidak ditemukan</h1><p class="mb-6 text-sm text-brand-textSecondary">Data tidak tersedia atau belum terverifikasi.</p><a href="/" class="inline-block rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Kembali ke peta</a></div>`,
     );
   }
 
@@ -242,8 +243,9 @@ export function workshopDetailPage(
     .join("");
 
   const body = `
+    <div class="detail-page">
     <div class="mx-auto max-w-2xl space-y-6">
-      <a href="/" class="back-link">Kembali ke peta</a>
+      ${backLink()}
       <div class="papan papan-judul">
         <h1 class="font-disp text-4xl font-bold leading-none text-brand-onSurface">${esc(w.name)}</h1>
         <p class="mt-1 flex flex-wrap items-center gap-2 font-semibold">
@@ -259,12 +261,13 @@ export function workshopDetailPage(
         ${detailRows}
         ${svc.length ? `<div class="flex justify-between gap-3 border-b border-brand-divider py-3 text-base"><dt class="text-brand-textSecondary">Layanan</dt><dd class="flex flex-wrap justify-end gap-1.5">${svc.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join("")}</dd></div>` : ""}
       </dl>
+    </div>
 
-      <div class="contact-links aksi">
-        ${w.whatsapp ? `<a class="contact-link utama" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
-        ${w.phone ? `<a class="contact-link utama" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
-        ${w.lat !== undefined && w.lon !== undefined ? `<a class="contact-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
-      </div>
+    <div class="contact-links aksi action-bar">
+      ${w.whatsapp ? `<a class="contact-link utama" href="https://wa.me/${esc(w.whatsapp.replace(/[^0-9]/g, ""))}">WhatsApp</a>` : ""}
+      ${w.phone ? `<a class="contact-link utama" href="tel:${esc(w.phone)}">Telepon</a>` : ""}
+      ${w.lat !== undefined && w.lon !== undefined ? `<a class="contact-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}">Buka lokasi</a>` : ""}
+    </div>
     </div>`;
 
   const jsonLd = [
@@ -295,37 +298,42 @@ export function workshopDetailPage(
   return layout({ title: w.name, active: "", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col", canonical: `${SITE_URL}/workshops/${w.id}`, jsonLd }, body);
 }
 
-export function loginPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }): string {
+/** `next` is only ever "/profil": the routes accept nothing else. */
+export function loginPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil"): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="auth-page">
+      ${backLink()}
       ${pageHeading("Masuk", "Akun yang sama berlaku di aplikasi Android maupun web.")}
       ${err}
       <form hx-post="/api/auth/login" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
         ${field("password", "Password", "", { type: "password", required: true, autocomplete: "current-password" })}
         <button type="button" class="btn" data-variant="ghost" data-action="toggle-password" aria-controls="password" aria-pressed="false">Tampilkan password</button>
+        ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
         ${button("Masuk", { type: "submit", className: "full-width" })}
       </form>
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Belum punya akun?
-        <a href="/register" class="font-medium text-brand-primary underline">Daftar</a></p>
+        <a href="/register${next ? `?next=${next}` : ""}" class="font-medium text-brand-primary underline">Daftar</a></p>
     </div>`;
   return layout({ title: "Masuk", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
 
-export function registerPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }): string {
+export function registerPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil"): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="auth-page">
+      ${backLink(next ? `/login?next=${next}` : "/login")}
       ${pageHeading("Daftar akun", "Bantu melengkapi peta tambal ban di sekitar Anda.")}
       ${err}
       <form hx-post="/api/auth/register" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
         ${field("password", "Password", "", { type: "password", required: true, hint: "Minimal 8 karakter.", autocomplete: "new-password" })}
+        ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
         ${button("Daftar", { type: "submit", className: "full-width" })}
       </form>
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Sudah punya akun?
-        <a href="/login" class="font-medium text-brand-primary underline">Masuk</a></p>
+        <a href="/login${next ? `?next=${next}` : ""}" class="font-medium text-brand-primary underline">Masuk</a></p>
     </div>`;
   return layout({ title: "Daftar", active: "register", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
@@ -347,12 +355,13 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
         <a href="/login" class="inline-block rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk</a>
         <p class="mt-3 text-sm text-brand-textSecondary">Belum punya akun? <a href="/register" class="font-medium text-brand-primary underline">Daftar</a></p>
       </div>`;
-    return layout({ title: "Tambah bengkel", active: "submit", admin: isAdmin, bodyClass: "flex min-h-screen flex-col" }, body);
+    return layout({ title: "Tambah bengkel", active: "submit", admin: isAdmin, bodyClass: "flex min-h-screen flex-col" }, `<div class="auth-page">${backLink()}</div>${body}`);
   }
   const err = error ? errorToast(error) : "";
   const services = SERVICE_LABELS.map(([k, label]) => checkbox(k, label, false)).join("");
   const body = `
     <div class="mx-auto max-w-2xl">
+      ${backLink()}
       <h1 class="font-disp tracking-tight mb-1 text-xl font-semibold">Tambah bengkel</h1>
       <p class="mb-6 text-sm text-brand-textSecondary">Masuk sebagai <span class="font-medium text-brand-onSurface">${esc(loggedInEmail)}</span>. Kiriman jadi <b>terverifikasi</b> setelah ditinjau admin.</p>
       ${err}
@@ -370,7 +379,7 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
           <div class="flex gap-2">
             <input id="addr" type="text" placeholder="Alamat / nama jalan / kota…"
               class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm" />
-            <button type="button" data-action="geocode" class="btn shrink-0">Cari</button>
+            <button type="button" data-action="geocode" class="btn shrink-0" data-variant="outline">Cari</button>
           </div>
           <p id="geocode-msg" aria-live="polite" class="mt-1 text-xs text-brand-textSecondary"></p>
         </div>
@@ -412,17 +421,87 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
               class="w-full text-sm text-brand-onSurfaceVariant file:mr-3 file:rounded-lg file:border-0 file:bg-brand-surfaceContainerLow file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-onSurface hover:file:bg-brand-divider" />
             <p id="photo-status" class="mt-1 text-xs text-brand-textSecondary"></p>
           </div>
-          ${button("Kirim untuk ditinjau", { type: "submit", className: "full-width" })}
+          <div class="action-bar">${button("Kirim untuk ditinjau", { type: "submit", className: "full-width" })}</div>
         </form>
       </div>
     </div>`;
   return layout({ title: "Tambah bengkel", active: "submit", admin: isAdmin, user: loggedInEmail ?? undefined, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
+type PageSession = { email: string | null; admin: boolean };
+
+/** Minimal list by name, address or area; Tahap 4 adds distance, filters and photos. */
+export function daftarPage(query: string, rows: Workshop[], session: PageSession, opts: { more?: boolean; failed?: boolean } = {}): string {
+  const row = (w: Workshop) => {
+    const where = [w.address, w.city].filter(Boolean).join(", ");
+    return `<li><a href="/workshops/${esc(w.id)}" ${BOOST}><span class="list-name">${esc(w.name)}</span>${where ? `<span class="list-where">${esc(where)}</span>` : ""}</a></li>`;
+  };
+  let results = `<p class="list-hint">Cari kota atau nama bengkel untuk melihat daftarnya.</p>`;
+  if (opts.failed) results = `<p class="alert notice-error" role="alert">Daftar tidak bisa dimuat. Tekan Cari untuk mencoba lagi.</p>`;
+  else if (query && !rows.length) results = `<div class="list-empty"><h2>Belum tercatat</h2><p>Tidak ada bengkel yang cocok dengan “${esc(query)}”.</p><a class="btn" data-variant="outline" href="/submit" ${BOOST}>Tambah bengkel</a></div>`;
+  else if (query) results = `<p role="status">${opts.more ? `Menampilkan ${rows.length} pertama. Persempit pencarian.` : `${rows.length} bengkel cocok.`}</p><ul class="list-rows">${rows.map(row).join("")}</ul>`;
+  const body = `
+    <div class="list-page">
+      <h1>Daftar bengkel</h1>
+      <form class="list-search" method="get" action="/daftar" role="search" ${BOOST}>
+        <div class="field"><label class="label" for="daftar-q">Nama, alamat, atau kota</label>
+          <input id="daftar-q" name="q" type="search" class="input" value="${esc(query)}" placeholder="Contoh: Surabaya" maxlength="100" /></div>
+        ${button("Cari", { type: "submit" })}
+      </form>
+      ${results}
+    </div>`;
+  return layout({ title: "Daftar bengkel", active: "daftar", admin: session.admin, user: session.email ?? undefined, canonical: `${SITE_URL}/daftar`, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+/** Signed-in contributors only. "Kiriman saya" arrives with Tahap 5. */
+export function profilPage(user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean): string {
+  const name = user.full_name?.trim() || user.username?.trim() || "";
+  const body = `
+    <div class="profil-page">
+      <header class="profil-head">
+        <span class="avatar" aria-hidden="true">${esc([...(name || user.email)][0]!.toUpperCase())}</span>
+        <div><h1>${esc(name || "Profil")}</h1><p>${esc(user.email)}</p></div>
+      </header>
+      <ul class="profil-menu">
+        <li><a href="/submit" ${BOOST}>Tambah bengkel<span aria-hidden="true">›</span></a></li>
+        <li class="profil-app"><span><strong>Aplikasi Android</strong>Unduh ke HP kamu</span>${playBadge()}</li>
+        ${isAdmin ? `<li><a href="/admin" ${BOOST}>Halaman admin<span aria-hidden="true">›</span></a></li>` : ""}
+        <li><a href="/api/auth/logout" hx-boost="false">Keluar</a></li>
+      </ul>
+    </div>`;
+  return layout({ title: "Profil", active: "profil", admin: isAdmin, user: user.email, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+/** Cached by the service worker, so it loads no CDN script and reads no session. */
+export function offlinePage(): string {
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>Tidak ada koneksi · TambalBan</title>
+  <style>@layer theme, base, legacy, components, utilities;</style>
+  <link rel="stylesheet" href="/vendor/basecoat/1.0.2/basecoat.cdn.min.css" />
+  <link rel="stylesheet" href="/tailwind.css" />
+</head>
+<body class="font-barlow">
+  <main class="offline-page">
+    <img src="/icon.svg" width="72" height="72" alt="" />
+    <h1>Tidak ada koneksi</h1>
+    <p>Periksa koneksi internet, lalu coba lagi.</p>
+    <a class="btn" data-variant="primary" href="">Coba lagi</a>
+    <p class="site-version">${esc(VERSION_LABEL)}</p>
+  </main>
+</body>
+</html>`;
+}
+
 export function adminLoginPage(error?: string): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="mx-auto max-w-sm">
+      ${backLink()}
       <h1 class="font-disp tracking-tight mb-1 text-xl font-semibold">Login admin</h1>
       <p class="mb-6 text-sm text-brand-textSecondary">Hanya untuk peninjau data.</p>
       ${err}
@@ -431,7 +510,7 @@ export function adminLoginPage(error?: string): string {
         <button class="w-full rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk</button>
       </form>
     </div>`;
-  return layout({ title: "Login admin", active: "", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
+  return layout({ title: "Login admin", active: "admin-login", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 function badge(text: string, cls: string): string {

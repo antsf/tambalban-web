@@ -1,7 +1,7 @@
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import { esc } from "./escape";
-import { BOOST, navLink, navigationDrawer, notice } from "./components";
+import { BOOST, bottomNav, navLink, notice, playBadge } from "./components";
 export { esc } from "./escape";
 export { field, checkbox } from "./components";
 
@@ -41,35 +41,29 @@ export function layout(opts: LayoutOptions, body: string): string {
 
   const link = (href: string, label: string, key: string) => navLink(href, label, active === key);
 
-  const publicLinks = `${link("/", "Peta", "home")}${link("/submit", "Tambah bengkel", "submit")}`;
   const adminLinks = () =>
     link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") +
     link("/admin/users", "Pengguna", "users") + link("/admin/reviews", "Ulasan", "reviews");
 
-  let authLinks: string;
-  if (admin) {
-    authLinks = adminLinks() + navLink("/api/admin/logout", "Keluar", false, true);
-  } else if (user) {
-    authLinks = navLink("/api/auth/logout", "Keluar", false, true);
-  } else {
-    authLinks = link("/login", "Masuk", "login");
-  }
+  // An admin session gets one way into the admin screens from public pages; they have their own tabs.
+  const adminEntry = admin && !opts.adminShell && active !== "admin-login";
+  // Phones navigate with three tabs at the bottom; detail, submit and sign-in pages have a back button instead.
+  const hasTabs = !opts.adminShell && ["home", "daftar", "profil"].includes(active);
 
   const header = `
-    <header class="site-header">
+    <header class="site-header public-header">
       <div class="header-inner">
         <a href="/" class="wordmark" aria-label="TambalBan — peta bengkel">
           <img src="/icon.svg" width="34" height="34" alt="" />TambalBan
         </a>
-        <nav id="nav-desktop" aria-label="Navigasi utama">
-          ${publicLinks}${authLinks}
-        </nav>
-        <button id="nav-toggle" type="button" data-dialog-open="nav-mobile" aria-controls="nav-mobile" aria-expanded="false" aria-haspopup="dialog" aria-label="Buka menu navigasi"
-          class="btn" data-variant="outline">
-          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
+        <div class="header-actions">
+          <nav id="nav-desktop" aria-label="Navigasi utama">
+            ${link("/", "Peta", "home")}${link("/submit", "Tambah bengkel", "submit")}${user ? link("/profil", "Profil", "profil") : link("/login", "Masuk", "login")}${adminEntry ? link("/admin", "Admin", "admin") : ""}
+          </nav>
+          ${playBadge()}
+        </div>
       </div>
-    </header>${navigationDrawer(publicLinks + authLinks)}`;
+    </header>`;
 
   const back = opts.adminShell?.back;
   const adminHeader = () => `
@@ -91,6 +85,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   const footer = `
     <footer class="site-footer">
       <span>Data: OpenStreetMap © kontributor (ODbL) & pengguna.</span><span>Hubungi bengkel untuk memastikan layanan dan jam buka.</span>
+      ${adminEntry ? `<a href="/admin" class="footer-admin" ${BOOST}>Halaman admin</a>` : ""}
       <span class="site-version">${esc(VERSION_LABEL)}</span>
     </footer>`;
 
@@ -98,7 +93,7 @@ export function layout(opts: LayoutOptions, body: string): string {
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="${esc(description)}" />
   ${admin ? `<meta name="robots" content="noindex" />` : ""}
   ${canonical ? `<link rel="canonical" href="${esc(canonical)}" />` : ""}
@@ -126,7 +121,6 @@ export function layout(opts: LayoutOptions, body: string): string {
   ${cdn("https://unpkg.com/htmx.org@2.0.4")}
   ${cdn("https://unpkg.com/htmx.org@2.0.4/dist/ext/json-enc.js")}
   <script src="/vendor/basecoat/1.0.2/basecoat.min.js" defer></script>
-  <script src="/vendor/basecoat/1.0.2/drawer.min.js" defer></script>
   <script src="/ui.js" defer></script>
   ${maps ? `<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/vendor/markercluster/1.5.3/leaflet.markercluster.js"></script>` : ""}
   ${extraHead}
@@ -140,6 +134,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   <div id="toast" role="status" aria-live="polite" class="toast-region"></div>
   ${main}
   ${footer}
+  ${hasTabs ? bottomNav(active) : ""}
   </div>
   ${scripts.map(cdn).join("\n")}
   ${inlineScripts.map(inline).join("\n")}
