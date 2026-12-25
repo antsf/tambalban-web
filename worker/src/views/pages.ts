@@ -1,9 +1,9 @@
 import { esc, layout, errorToast, field, checkbox } from "./layout";
 import { button, card, pageHeading } from "./components";
 import { SITE_URL } from "../lib/site";
-import type { Workshop, UnverifiedSubmission, AdminUser, Review } from "../lib/supabase";
+import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
-const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
+export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
   ["motorcycle_tyres", "Ban motor"],
   ["car_tyres", "Ban mobil"],
   ["truck_tyres", "Ban truk"],
@@ -434,210 +434,8 @@ export function adminLoginPage(error?: string): string {
   return layout({ title: "Login admin", active: "", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
-function submissionCard(row: UnverifiedSubmission): string {
-  const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
-    : "";
-  const meta = [
-    row.city ? esc(row.city) : "",
-    row.province ? esc(row.province) : "",
-    row.phone ? `Telp: <span class="font-plexmono">${esc(row.phone)}</span>` : "",
-    row.whatsapp ? `WA: <span class="font-plexmono">${esc(row.whatsapp)}</span>` : "",
-    row.opening_hours ? `Jam: ${esc(row.opening_hours)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return `<li id="wksp-${esc(row.id)}" data-id="${esc(row.id)}" class="rounded-xl border border-brand-divider bg-white p-4">
-    <div class="flex items-start gap-3">
-      <input type="checkbox" class="q-cb checkbox mt-1" data-id="${esc(row.id)}" aria-label="Pilih ${esc(row.name)}" />
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="min-w-0">
-            <h2 class="font-disp text-xl font-semibold text-brand-onSurface">${esc(row.name)}</h2>
-            ${meta ? `<p class="mt-1 text-sm text-brand-textSecondary">${meta}</p>` : ""}
-            ${row.address ? `<p class="mt-1 text-sm text-brand-textSecondary">${esc(row.address)}</p>` : ""}
-            <p class="mt-1 text-xs text-brand-textSecondary">Dikirim <span class="font-plexmono">${fmtDate(row.created_at)}</span>${row.user_id ? ` · user <span class="font-plexmono">${esc(row.user_id.slice(0, 8))}</span>` : ""}</p>
-          </div>
-          <div class="flex gap-2">
-            ${link}
-            <button hx-post="/api/admin/submissions/${row.id}/publish" hx-swap="none" aria-label="Terbitkan ${esc(row.name)}"
-              class="rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-primaryHover">Terbitkan</button>
-            <button hx-post="/api/admin/submissions/${row.id}/remove" hx-swap="none" hx-confirm="Hapus ${esc(row.name)}?" aria-label="Hapus ${esc(row.name)}"
-              class="rounded-lg border border-brand-errorContainer px-3 py-1.5 text-xs font-medium text-brand-error hover:bg-brand-errorContainer">Hapus</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </li>`;
-}
-
-const BULK_ACTIONS_JS = `
-function selIds(){return Array.from(document.querySelectorAll('.q-cb:checked')).map(c=>c.dataset.id);}
-function updateBulkBar(){
-  const ids=selIds(), bar=document.getElementById('bulk-bar'), cnt=document.getElementById('bulk-count');
-  if(ids.length){bar.classList.remove('hidden');cnt.textContent=ids.length+' dipilih';}
-  else bar.classList.add('hidden');
-}
-function toggleAll(cb){document.querySelectorAll('.q-cb').forEach(c=>{c.checked=cb.checked;});updateBulkBar();}
-function updateQueueCount(){const n=document.querySelectorAll('#queue li[data-id]').length;const h=document.querySelector('h1');if(h)h.textContent='Antrian kiriman ('+n+')';}
-async function bulkPublish(){
-  const ids=selIds();if(!ids.length)return;
-  try{
-    const res=await fetch('/api/admin/bulk/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
-    if(!res.ok)throw new Error();
-    ids.forEach(id=>{const li=document.querySelector('[data-id="'+id+'"]');if(li)li.remove();});
-    updateBulkBar();updateQueueCount();document.getElementById('toast').innerHTML='<div class="rounded-lg border border-brand-tertiaryContainer bg-brand-tertiaryContainer px-4 py-3 text-sm text-brand-onTertiaryContainer">'+ids.length+' kiriman diterbitkan.</div>';
-  }catch(e){document.getElementById('toast').innerHTML='<div class="rounded-lg border border-brand-errorContainer bg-brand-errorContainer px-4 py-3 text-sm text-brand-error">Gagal menerbitkan.</div>';}
-}
-async function bulkRemove(){
-  const ids=selIds();if(!ids.length)return;
-  if(!confirm('Hapus '+ids.length+' kiriman?'))return;
-  try{
-    const res=await fetch('/api/admin/bulk/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
-    if(!res.ok)throw new Error();
-    ids.forEach(id=>{const li=document.querySelector('[data-id="'+id+'"]');if(li)li.remove();});
-    updateBulkBar();updateQueueCount();document.getElementById('toast').innerHTML='<div class="rounded-lg border border-brand-tertiaryContainer bg-brand-tertiaryContainer px-4 py-3 text-sm text-brand-onTertiaryContainer">'+ids.length+' kiriman dihapus.</div>';
-  }catch(e){document.getElementById('toast').innerHTML='<div class="rounded-lg border border-brand-errorContainer bg-brand-errorContainer px-4 py-3 text-sm text-brand-error">Gagal menghapus.</div>';}
-}
-`;
-
-export function adminQueueEmpty(): string {
-  return `<li class="rounded-xl border border-brand-divider bg-white p-8 text-center text-sm text-brand-textSecondary">Tidak ada kiriman menunggu. Semua sudah diterbitkan.</li>`;
-}
-
-export function adminQueuePage(rows: UnverifiedSubmission[]): string {
-  const list = rows.length ? rows.map(submissionCard).join("") : adminQueueEmpty();
-  const body = `
-    <div class="flex items-center justify-between">
-      <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Antrian kiriman (${rows.length})</h1>
-      <a href="/admin" class="back-link">Muat ulang</a>
-    </div>
-    <div id="bulk-bar" class="hidden mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-brand-tertiaryContainer bg-brand-tertiaryContainer px-4 py-3">
-      <span id="bulk-count" class="text-sm font-medium text-brand-onTertiaryContainer"></span>
-      ${button("Terbitkan terpilih", { action: "bulk-publish" })}
-      ${button("Hapus terpilih", { variant: "destructive", action: "bulk-remove" })}
-      ${button("Batal", { variant: "ghost", action: "bulk-clear" })}
-    </div>
-    <div class="mt-3 flex items-center gap-2 text-sm text-brand-onSurfaceVariant">
-      <input type="checkbox" data-select-all class="checkbox" aria-label="Pilih semua" />
-      <span>Pilih semua</span>
-    </div>
-    <ul id="queue" class="mt-2 space-y-3">${list}</ul>
-    <p class="mt-6 text-xs text-brand-textSecondary">Menerbitkan menandai verified=true dan menguncinya. Menghapus menghapus baris dari database.</p>`;
-  return layout({ title: "Antrian admin", active: "admin", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
-}
-
-export interface AdminDataQuery {
-  search?: string;
-  verified?: string;
-  source?: string;
-  limit?: number;
-  offset?: number;
-}
-
 function badge(text: string, cls: string): string {
   return `<span class="rounded px-2 py-0.5 text-xs font-medium ${cls}">${esc(text)}</span>`;
-}
-
-function adminDataRow(row: Workshop): string {
-  const services = SERVICE_LABELS.filter(([k]) => row[k]).map(([, label]) => label);
-  const svc = services.length
-    ? `<p class="mt-1 text-xs text-brand-textSecondary">${services.map((s) => badge(s, "bg-brand-surfaceContainerLow text-brand-onSurfaceVariant")).join(" ")}</p>`
-    : "";
-  const link = row.lat != null && row.lon != null
-    ? `<a class="text-brand-primary underline" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${row.lat},${row.lon}">Lihat di peta</a>`
-    : "";
-  const meta = [
-    row.city ? esc(row.city) : "",
-    row.province ? esc(row.province) : "",
-    row.phone ? `Telp: <span class="font-plexmono">${esc(row.phone)}</span>` : "",
-    row.opening_hours ? `Jam: ${esc(row.opening_hours)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return `<li id="wksp-${esc(row.id)}" data-id="${esc(row.id)}" class="rounded-xl border border-brand-divider bg-white p-4">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="font-disp text-xl font-semibold text-brand-onSurface">${esc(row.name)}</h2>
-          ${row.source === "osm" ? badge("OSM", "bg-brand-primaryContainer text-brand-onPrimaryContainer") : badge("pengguna", "bg-brand-primary text-white")}
-          ${row.verified ? badge("terverifikasi", "bg-brand-tertiaryContainer text-brand-onTertiaryContainer") : badge("belum", "bg-brand-ratingStarContainer text-brand-onSurface")}
-        </div>
-        ${meta ? `<p class="mt-1 text-sm text-brand-textSecondary">${meta}</p>` : ""}
-        ${row.address ? `<p class="mt-1 text-sm text-brand-textSecondary">${esc(row.address)}</p>` : ""}
-        ${svc}
-        <p class="mt-1 text-xs text-brand-textSecondary">Dibuat <span class="font-plexmono">${fmtDate(row.created_at)}</span>${row.verified_at ? ` · diterbitkan <span class="font-plexmono">${fmtDate(row.verified_at)}</span>` : ""}</p>
-      </div>
-      <div class="flex gap-2">
-        ${link}
-        ${row.verified
-          ? ""
-          : `<button hx-post="/api/admin/submissions/${row.id}/publish" hx-swap="none" aria-label="Terbitkan ${esc(row.name)}"
-              class="rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-primaryHover">Terbitkan</button>`}
-        <button hx-post="/api/admin/submissions/${row.id}/remove" hx-swap="none" hx-confirm="Hapus ${esc(row.name)}?" aria-label="Hapus ${esc(row.name)}"
-          class="rounded-lg border border-brand-errorContainer px-3 py-1.5 text-xs font-medium text-brand-error hover:bg-brand-errorContainer">Hapus</button>
-      </div>
-    </div>
-  </li>`;
-}
-
-export function adminDataList(rows: Workshop[]): string {
-  if (!rows.length) {
-    return `<li class="rounded-xl border border-brand-divider bg-white p-8 text-center text-sm text-brand-textSecondary">Tidak ada data yang cocok.</li>`;
-  }
-  return rows.map(adminDataRow).join("");
-}
-
-const ADMIN_DATA_INFINITE_JS = `
-let _offset=0,_busy=false;
-function loadMore(){
-  if(_busy)return;_busy=true;
-  const btn=document.getElementById('load-more');
-  const p=new URLSearchParams(window.location.search);
-  _offset+=20;p.set('offset',_offset);
-  fetch('/api/admin/workshops?'+p).then(r=>r.text()).then(html=>{
-    if(!html.trim()){btn.remove();return;}
-    document.getElementById('data-list').insertAdjacentHTML('beforeend',html);
-    if(html.split('<li').length-1<20)btn.remove();
-  }).catch(()=>{}).finally(()=>{_busy=false;});
-}
-function resetOffset(){_offset=0;}
-`;
-
-export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery): string {
-  const sel = (name: string, value: string | undefined, options: Array<[string, string]>, label: string) =>
-    `<select name="${name}" aria-label="${label}" hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-trigger="change"
-        hx-include="closest form" class="select" >
-      <option value="">${esc(options[0][1])}</option>
-      ${options
-        .slice(1)
-        .map(([v, label]) => `<option value="${v}" ${value === v ? "selected" : ""}>${esc(label)}</option>`)
-        .join("")}
-    </select>`;
-  const limit = query.limit ?? 100;
-  const offset = query.offset ?? 0;
-  const hasMore = rows.length >= limit;
-  const body = `
-    <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Semua data</h1>
-        <a href="/admin/data" class="back-link">Muat ulang</a>
-      </div>
-      <form hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" class="flex flex-wrap items-center gap-2">
-        <input type="hidden" name="limit" value="${limit}" />
-        <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari nama / alamat / kota…" aria-label="Cari nama, alamat, atau kota"
-          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm sm:w-64" />
-        ${sel("verified", query.verified, [["", "Semua status"], ["false", "Belum terverifikasi"], ["true", "Terverifikasi"]], "Filter status")}
-        ${sel("source", query.source, [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OSM"]], "Filter sumber")}
-        <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Terapkan</button>
-      </form>
-      <div id="data-wrap">
-        <ul id="data-list" data-offset="${offset}" data-limit="${limit}" data-exhausted="${!hasMore}" class="space-y-3">${adminDataList(rows)}</ul>
-        ${button("Muat lebih banyak", { variant: "outline", action: "load-more", id: "load-more", className: "mt-4 full-width", hidden: !hasMore })}
-      </div>
-      <p class="text-xs text-brand-textSecondary">Terbitkan menandai verified=true; Hapus menghapus baris dari database.</p>
-    </div>`;
-  return layout({ title: "Data admin", active: "data", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 function fmtDate(iso: string): string {
@@ -686,7 +484,7 @@ export function adminUsersPage(users: AdminUser[], total: number, query: { searc
       </div>
       ${total > users.length ? `<p class="text-xs text-brand-textSecondary">Menampilkan ${users.length} dari ${total} pengguna.</p>` : ""}
     </div>`;
-  return layout({ title: "Pengguna", active: "users", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
+  return layout({ title: "Pengguna", active: "users", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 export function adminReviewsPage(
@@ -738,5 +536,5 @@ export function adminReviewsPage(
       </form>
       <ul class="space-y-3">${rows}</ul>
     </div>`;
-  return layout({ title: "Ulasan", active: "reviews", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
+  return layout({ title: "Ulasan", active: "reviews", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }

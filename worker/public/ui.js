@@ -28,7 +28,9 @@
   }
   function marker(className, size) {
     if (!window.L.divIcon) return {};
-    return { icon: window.L.divIcon({ className, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2] }) };
+    // The submission pin points at its spot with its tip; round markers sit centred on theirs.
+    const anchor = [size / 2, className === 'ban-pin' ? size : size / 2];
+    return { icon: window.L.divIcon({ className, iconSize: [size, size], iconAnchor: anchor, popupAnchor: [0, -size / 2] }) };
   }
   function markerLayer(map) {
     if (!window.L.markerClusterGroup) return window.L.layerGroup().addTo(map);
@@ -168,13 +170,16 @@
     if (!alive(state)) return;
     if (!inIndonesia(lat, lon)) { text('pick-note', 'Koordinat di luar Indonesia. Pilih lokasi di wilayah Indonesia.'); return; }
     if (state.pin) state.map.removeLayer(state.pin);
-    state.pin = window.L.marker([lat, lon], marker('ban-marker', 30)).addTo(state.map);
+    const { pin, draggable, zoom: level } = state.container?.dataset || {};
+    // Keyboard users set the position in the lat/lon fields: the pin itself is not a tab stop.
+    state.pin = window.L.marker([lat, lon], { ...marker(pin || 'ban-marker', pin ? 40 : 30), draggable: draggable !== undefined, keyboard: false, title: 'Posisi bengkel' }).addTo(state.map);
+    if (draggable !== undefined) state.pin.on?.('dragend', () => { const at = state.pin.getLatLng(); setPin(state, at.lat, at.lng, false); });
     if (writeCoordinates) {
       if (byId('lat')) byId('lat').value = lat.toFixed(6);
       if (byId('lon')) byId('lon').value = lon.toFixed(6);
     }
     text('pick-note', 'Titik dipilih: ' + lat.toFixed(5) + ', ' + lon.toFixed(5));
-    if (zoom) state.map.setView([lat, lon], 15, { animate: !reducedMotion() });
+    if (zoom) state.map.setView([lat, lon], Number(level) || 15, { animate: !reducedMotion() });
   }
   function syncPin() {
     const state = picker();
@@ -278,7 +283,9 @@
     // History may contain a serialized Leaflet id/class but never a live instance.
     container.replaceChildren(); container.classList.remove('leaflet-container');
     const kind = container.dataset.map;
-    let view = kind === 'picker' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
+    // Admin maps carry the workshop's position in data-lat / data-lon.
+    const at = container.dataset.lat !== undefined ? [Number(container.dataset.lat), Number(container.dataset.lon)] : null;
+    let view = at ? [...at, 17] : kind === 'picker' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
     try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
     const zoomButtons = window.L.control?.zoom;
     const map = window.L.map(container, { zoomControl: !zoomButtons, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
@@ -290,6 +297,12 @@
     tiles.on('tileerror', () => { if (alive(state)) text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.'); });
     if (kind === 'discovery') { state.layer = markerLayer(map); map.on('moveend', () => schedule(state)); map.on('popupclose', () => { if (!state.redrawing) state.openId = null; }); load(state); }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
+    else if (kind === 'review') window.L.marker(at, { interactive: false, keyboard: false, ...marker('ban-pin', 40) }).addTo(map);
+    const { nearName, nearLat, nearLon } = container.dataset;
+    if (nearLat !== undefined) {
+      window.L.marker([Number(nearLat), Number(nearLon)], { interactive: false, keyboard: false, ...marker('ban-marker', 32) })
+        .addTo(map).bindTooltip(escape(nearName), { permanent: true, direction: 'left', offset: [-14, 0] });
+    }
     if (typeof ResizeObserver !== 'undefined') {
       let lastWidth = 0, lastHeight = 0;
       state.observer = new ResizeObserver(entries => {
@@ -337,7 +350,7 @@
   function currentAdminFilters() {
     const form = document.querySelector('form[hx-target="#data-list"]');
     const params = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams(window.location.search);
-    for (const name of ['search', 'verified', 'source']) if (!params.get(name)) params.delete(name);
+    for (const name of ['search', 'filter', 'source']) if (!params.get(name)) params.delete(name);
     params.delete('offset');
     return params.toString();
   }
@@ -385,7 +398,7 @@
   async function bulk(action) {
     if (bulkController) return;
     const ids = selectedIds(); const queue = byId('queue'); if (!ids.length || !queue) return;
-    if (action === 'remove' && !window.confirm('Hapus ' + ids.length + ' kiriman?')) return;
+    if (action === 'remove' && !window.confirm('Hapus ' + ids.length + ' kiriman?\n\nKiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.')) return;
     const controller = new AbortController(); bulkController = controller;
     const buttons = Array.from(document.querySelectorAll('#bulk-bar button')); buttons.forEach(button => { button.disabled = true; });
     try {
@@ -394,8 +407,8 @@
       if (!queue.isConnected || bulkController !== controller) return;
       queue.querySelectorAll('li[data-id]').forEach(row => { if (ids.includes(row.dataset.id)) row.remove(); });
       const count = queue.querySelectorAll('li[data-id]').length;
-      const heading = document.querySelector('#main h1'); if (heading) heading.textContent = 'Antrian kiriman (' + count + ')';
-      if (!count) queue.innerHTML = '<li class="card queue-empty">Tidak ada kiriman menunggu.</li>';
+      text('queue-count', count + ' menunggu, terlama dulu');
+      if (!count) queue.innerHTML = '<li class="queue-empty">Antrian kosong. <a href="/admin/data?filter=tanpa-nomor">Lihat data tanpa nomor</a></li>';
       updateBulkBar(); toast(ids.length + (action === 'publish' ? ' kiriman diterbitkan.' : ' kiriman dihapus.'));
     } catch (error) { if (queue.isConnected && error.name !== 'AbortError') toast('Gagal memproses kiriman. Muat ulang antrian dan coba lagi.', true); }
     finally { if (bulkController === controller) bulkController = null; buttons.forEach(button => { if (button.isConnected) button.disabled = false; }); }
@@ -406,7 +419,7 @@
     // Pagination belongs to the rendered dataset, not an unapplied edit.
     const params = new URLSearchParams(state.filters);
     const limit = Number(state.list.dataset.limit) || 100;
-    const next = (Number(state.list.dataset.offset) || 0) + state.list.querySelectorAll('li[data-id]').length;
+    const next = (Number(state.list.dataset.offset) || 0) + state.list.querySelectorAll('tr[data-id]').length;
     params.set('offset', String(next)); params.set('limit', String(limit));
     const controller = new AbortController(); state.controller = controller; state.busy = true; button.disabled = true; button.textContent = 'Memuat…';
     try {
@@ -416,7 +429,7 @@
       if (state !== pagination || state.controller !== controller || !state.list.isConnected) return;
       // Server returns authored/escaped fragments for subsequent pages.
       const fragment = document.createElement('template'); fragment.innerHTML = html;
-      const rows = fragment.content.querySelectorAll('li[data-id]');
+      const rows = fragment.content.querySelectorAll('tr[data-id]');
       if (rows.length) { state.list.insertAdjacentHTML('beforeend', html); window.htmx?.process(state.list); }
       state.exhausted = rows.length < limit; state.list.dataset.exhausted = String(state.exhausted);
       button.hidden = state.exhausted;
@@ -481,7 +494,7 @@
   });
   document.addEventListener('htmx:configRequest', event => {
     if (event.detail.path === '/api/admin/workshops') {
-      for (const name of ['search', 'verified', 'source']) if (event.detail.parameters[name] === '') delete event.detail.parameters[name];
+      for (const name of ['search', 'filter', 'source']) if (event.detail.parameters[name] === '') delete event.detail.parameters[name];
     }
   });
   document.addEventListener('htmx:beforeSwap', event => {
@@ -499,7 +512,7 @@
   document.addEventListener('htmx:afterSettle', event => {
     init();
     if (event.detail.target?.id === 'data-list') {
-      const count = byId('data-list')?.querySelectorAll('li[data-id]').length || 0;
+      const count = byId('data-list')?.querySelectorAll('tr[data-id]').length || 0;
       const old = byId('load-more');
       if (pagination) {
         pagination.exhausted = count < (Number(pagination.list.dataset.limit) || 100);
@@ -509,6 +522,8 @@
     }
     if (event.detail.target?.id === 'page-shell') byId('main')?.focus({ preventScroll: true });
   });
+  // Publish and unpublish replace a whole table row: put focus back on it.
+  document.addEventListener('htmx:oobAfterSwap', event => { event.target.closest?.('tr[data-id]')?.querySelector('.data-actions a, .data-actions button')?.focus(); });
   document.addEventListener('htmx:beforeHistorySave', () => {
     // Serialize clean map containers, then restore live DOM if no swap follows.
     for (const field of document.querySelectorAll('input, textarea, select')) {
@@ -530,7 +545,15 @@
     // Only authored API form fragments accept 4xx/5xx. Never replace the shell
     // with an error body selected as if it were a successful page navigation.
     window.htmx.config.responseHandling = [{ code: '204', swap: false }, { code: '[23]..', swap: true }, { code: '[45]..', swap: false, error: true }, { code: '...', swap: false }];
-    document.addEventListener('htmx:beforeSwap', event => { if (event.detail.target?.id === 'toast') { event.detail.shouldSwap = true; event.detail.isError = false; } });
+    document.addEventListener('htmx:beforeSwap', event => {
+      if (event.detail.target?.id !== 'toast') return;
+      event.detail.shouldSwap = true; event.detail.isError = false;
+      const path = event.detail.pathInfo?.requestPath || '';
+      // A new tab keeps whatever is typed in the edit form.
+      if (event.detail.xhr?.status === 401 && path.startsWith('/api/admin/') && !path.endsWith('/login')) {
+        event.detail.serverResponse = '<div class="alert notice-error" role="alert"><p>Sesi admin sudah berakhir. <a href="/admin/login" target="_blank" rel="noopener">Masuk lagi di tab baru</a>, lalu coba lagi.</p></div>';
+      }
+    });
   }
   window.TambalBanUI = Object.freeze({ init, dispose, refresh });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init()); else init();

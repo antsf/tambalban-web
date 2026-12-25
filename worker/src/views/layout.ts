@@ -1,7 +1,7 @@
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import { esc } from "./escape";
-import { navLink, navigationDrawer, notice } from "./components";
+import { BOOST, navLink, navigationDrawer, notice } from "./components";
 export { esc } from "./escape";
 export { field, checkbox } from "./components";
 
@@ -9,6 +9,8 @@ interface LayoutOptions {
   title: string;
   active: string;
   admin?: boolean;
+  /** Admin screens: admin-only header with tabs; `back` turns it into a back bar on narrow screens. */
+  adminShell?: { back?: { href: string; title: string; aside?: string } };
   user?: string;
   bodyClass?: string;
   scripts?: string[];
@@ -40,13 +42,13 @@ export function layout(opts: LayoutOptions, body: string): string {
   const link = (href: string, label: string, key: string) => navLink(href, label, active === key);
 
   const publicLinks = `${link("/", "Peta", "home")}${link("/submit", "Tambah bengkel", "submit")}`;
+  const adminLinks = () =>
+    link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") +
+    link("/admin/users", "Pengguna", "users") + link("/admin/reviews", "Ulasan", "reviews");
 
   let authLinks: string;
   if (admin) {
-    authLinks =
-      link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") +
-      link("/admin/users", "Pengguna", "users") + link("/admin/reviews", "Ulasan", "reviews") +
-      navLink("/api/admin/logout", "Keluar", false, true);
+    authLinks = adminLinks() + navLink("/api/admin/logout", "Keluar", false, true);
   } else if (user) {
     authLinks = navLink("/api/auth/logout", "Keluar", false, true);
   } else {
@@ -68,6 +70,19 @@ export function layout(opts: LayoutOptions, body: string): string {
         </button>
       </div>
     </header>${navigationDrawer(publicLinks + authLinks)}`;
+
+  const back = opts.adminShell?.back;
+  const adminHeader = () => `
+    <header class="site-header admin-header${back ? " has-back" : ""}">
+      <div class="header-inner">
+        <a href="/" class="wordmark" aria-label="TambalBan — peta bengkel">
+          <img src="/icon.svg" width="34" height="34" alt="" /><span class="wordmark-name">TambalBan</span><span class="admin-tag">Admin</span>
+        </a>
+        <nav class="admin-nav" aria-label="Navigasi admin">${adminLinks()}</nav>
+        <a href="/api/admin/logout" class="nav-link admin-logout" hx-boost="false">Keluar</a>
+      </div>
+      ${back ? `<div class="back-bar"><a href="${esc(back.href)}" aria-label="Kembali" ${BOOST}>‹</a><h1>${esc(back.title)}</h1><span>${esc(back.aside ?? "")}</span></div>` : ""}
+    </header>`;
 
   // HTMX restores the history element's innerHTML, not its attributes. Keep
   // the privacy opt-out inside that content so Back cannot drop the boundary.
@@ -121,7 +136,7 @@ export function layout(opts: LayoutOptions, body: string): string {
     Langsung ke konten utama
   </a>
   <div id="page-shell" hx-history-elt>
-  ${header}
+  ${opts.adminShell ? adminHeader() : header}
   <div id="toast" role="status" aria-live="polite" class="toast-region"></div>
   ${main}
   ${footer}

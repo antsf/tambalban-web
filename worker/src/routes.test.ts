@@ -10,6 +10,11 @@ import { resizeUploadImage } from "./lib/image";
 vi.mock("./lib/d1", () => ({
   fetchUnverifiedD1: vi.fn(),
   fetchAllWorkshopsD1: vi.fn(),
+  fetchQueueD1: vi.fn(),
+  fetchAdminWorkshopD1: vi.fn(),
+  fetchNearbyPublishedD1: vi.fn(),
+  updateWorkshopD1: vi.fn(),
+  unpublishWorkshopD1: vi.fn(),
   fetchVerifiedWorkshopsD1: vi.fn(),
   fetchWorkshopByIdD1: vi.fn(),
   publishWorkshopD1: vi.fn(),
@@ -221,6 +226,101 @@ describe("bulk publish/remove", () => {
     );
     expect(res.status).toBe(401);
     expect(d1.bulkPublishD1).not.toHaveBeenCalled();
+  });
+});
+
+describe("admin review screens", () => {
+  const row = {
+    id: UUID, name: "Tambal Ban Jaya", lat: -6.25, lon: 106.79, address: null, city: null, province: null, district: null,
+    phone: null, whatsapp: null, website: null, instagram: null, opening_hours: null, image_url: null, source: "user",
+    verified: 0, verified_at: null, motorcycle_tyres: 1, car_tyres: 0, truck_tyres: 0, tubeless_repair: 0, vulcanizer: 0,
+    balancing: 0, spooring: 0, roadside_service: 0, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z",
+    user_id: OTHER_UUID, sender_email: "pengirim@example.com",
+  };
+  const admin = async (path: string, body?: unknown) =>
+    app.request(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Cookie: await adminCookie(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }, env);
+  const location = (res: Response) => JSON.parse(res.headers.get("HX-Location") ?? "{}").path;
+  const form = { name: "Nama baru", lat: "-6.251", lon: "106.791", phone: "0811", motorcycle_tyres: "true" };
+  beforeEach(() => {
+    // clearAllMocks keeps implementations: undo the rejections set by earlier tests.
+    vi.mocked(d1.publishWorkshopD1).mockResolvedValue(undefined);
+    vi.mocked(d1.removeWorkshopD1).mockResolvedValue(undefined);
+    vi.mocked(d1.fetchQueueD1).mockResolvedValue([row]);
+    vi.mocked(d1.fetchAdminWorkshopD1).mockResolvedValue(row);
+    vi.mocked(d1.fetchNearbyPublishedD1).mockResolvedValue([{ for_id: UUID, id: OTHER_UUID, name: "JK Wheel", lat: -6.2504, lon: 106.79 }]);
+  });
+
+  it("keeps the edit screen and its writes behind the admin session", async () => {
+    expect((await app.request(`/admin/workshops/${UUID}/edit`, {}, env)).status).toBe(302);
+    for (const path of [`/api/admin/workshops/${UUID}`, `/api/admin/workshops/${UUID}/unpublish`]) {
+      expect((await app.request(path, { method: "POST", body: JSON.stringify(form) }, env)).status).toBe(401);
+    }
+    expect(d1.updateWorkshopD1).not.toHaveBeenCalled();
+    expect(d1.unpublishWorkshopD1).not.toHaveBeenCalled();
+  });
+
+  it("renders the queue and the edit form with the duplicate distance", async () => {
+    expect(await (await admin("/admin")).text()).toContain("JK Wheel sudah tayang 44 m dari sini.");
+    const edit = await (await admin(`/admin/workshops/${UUID}/edit`)).text();
+    expect(edit).toContain(`hx-post="/api/admin/workshops/${UUID}?next="`);
+    vi.mocked(d1.fetchAdminWorkshopD1).mockResolvedValue(null);
+    expect((await admin(`/admin/workshops/${UUID}/edit`)).status).toBe(404);
+  });
+
+  it("saves only validated fields, ignoring source, user_id and image_url", async () => {
+    const res = await admin(`/api/admin/workshops/${UUID}?next=${OTHER_UUID}`, { ...form, publish: "1", source: "osm", user_id: "x", image_url: "https://evil.example/x.jpg", verified: true });
+    expect(res.status).toBe(200);
+    const saved = vi.mocked(d1.updateWorkshopD1).mock.calls[0][2];
+    expect(saved).toMatchObject({ name: "Nama baru", lat: -6.251, motorcycle_tyres: true, car_tyres: false, remove_image: false, publish: true });
+    for (const key of ["source", "user_id", "image_url", "verified"]) expect(saved).not.toHaveProperty(key);
+    expect(location(res)).toBe(`/admin?id=${OTHER_UUID}&done=published`);
+  });
+
+  it("returns to the same submission after saving without publishing, and to Data for a published one", async () => {
+    expect(location(await admin(`/api/admin/workshops/${UUID}`, { ...form, publish: "0" }))).toBe(`/admin?id=${UUID}&done=saved`);
+    vi.mocked(d1.fetchAdminWorkshopD1).mockResolvedValue({ ...row, verified: 1 });
+    expect(location(await admin(`/api/admin/workshops/${UUID}`, { ...form, publish: "0" }))).toBe("/admin/data?done=saved");
+  });
+
+  it("applies the submission rules and names the bad field", async () => {
+    const bad = async (patch: object) => {
+      const res = await admin(`/api/admin/workshops/${UUID}`, { ...form, ...patch });
+      expect(res.status).toBe(400);
+      return res.text();
+    };
+    expect(await bad({ name: "x" })).toContain("Nama bengkel: Nama minimal 2 karakter");
+    expect(await bad({ lat: "40" })).toContain("di luar batas wilayah Indonesia");
+    expect(await bad({ phone: "0".repeat(31) })).toContain("Telepon: terlalu panjang");
+    expect(await bad({ website: "javascript:alert(1)" })).toContain("Website: URL harus dimulai");
+    expect(d1.updateWorkshopD1).not.toHaveBeenCalled();
+  });
+
+  it("moves to the next submission after publishing or deleting from the queue", async () => {
+    expect(location(await admin(`/api/admin/submissions/${UUID}/publish?next=${OTHER_UUID}`, {}))).toBe(`/admin?id=${OTHER_UUID}&done=published`);
+    expect(location(await admin(`/api/admin/submissions/${UUID}/remove?next=`, {}))).toBe("/admin?done=deleted");
+    // `next` only ever becomes a queue id, never another destination.
+    expect(location(await admin(`/api/admin/submissions/${UUID}/publish?next=https://evil.example`, {}))).toBe("/admin?done=published");
+  });
+
+  it("unpublishes and sends back the updated row", async () => {
+    const res = await admin(`/api/admin/workshops/${UUID}/unpublish`, {});
+    expect(d1.unpublishWorkshopD1).toHaveBeenCalledWith(env, UUID);
+    const body = await res.text();
+    expect(body).toContain("Terbit dibatalkan.");
+    expect(body).toContain(`<template><tr role="row" id="wksp-${UUID}" data-id="${UUID}" hx-swap-oob="true">`);
+  });
+
+  it("filters the data page on the server", async () => {
+    vi.mocked(d1.fetchAllWorkshopsD1).mockResolvedValue([]);
+    await admin("/admin/data?filter=tanpa-foto&source=osm");
+    expect(d1.fetchAllWorkshopsD1).toHaveBeenLastCalledWith(env, expect.objectContaining({ missing: "foto", source: "osm", verified: undefined }));
+    await admin("/api/admin/workshops?filter=belum-tayang");
+    expect(d1.fetchAllWorkshopsD1).toHaveBeenLastCalledWith(env, expect.objectContaining({ verified: false, missing: undefined }));
+    expect((await admin("/api/admin/workshops?filter=semua")).status).toBe(400);
   });
 });
 

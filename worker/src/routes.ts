@@ -16,7 +16,8 @@ import {
   geocodeSchema,
   adminLoginSchema,
   bboxSchema,
-  adminDataQuerySchema,
+  adminDataViewSchema,
+  adminEditSchema,
   adminUsersQuerySchema,
   adminReviewsQuerySchema,
 } from "./lib/validation";
@@ -27,12 +28,10 @@ import {
   registerPage,
   submitPage,
   adminLoginPage,
-  adminQueuePage,
-  adminAllDataPage,
-  adminDataList,
   adminUsersPage,
   adminReviewsPage,
 } from "./views/pages";
+import { adminQueuePage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
@@ -135,26 +134,34 @@ app.get("/admin/login", async (c) => {
 app.get("/admin", async (c) => {
   if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   try {
-    const rows = await d1.fetchUnverifiedD1(c.env);
-    return c.html(adminQueuePage(rows));
+    const items = await moderation.reviewQueue(c.env);
+    return c.html(adminQueuePage(items, { id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done") }));
   } catch {
     return c.html(errorToast("Gagal memuat antrian."), 500);
   }
 });
 
+app.get("/admin/workshops/:id/edit", async (c) => {
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.notFound();
+  try {
+    const item = await moderation.reviewItem(c.env, id);
+    if (!item) return c.notFound();
+    const queue = item.source === "user" && !item.verified ? await moderation.reviewQueue(c.env) : [];
+    return c.html(adminEditPage(item, queue));
+  } catch {
+    return c.html(errorToast("Gagal memuat data."), 500);
+  }
+});
+
 app.get("/admin/data", async (c) => {
   if (!(await requireAdmin(c))) return c.redirect("/admin/login");
-  const parsed = adminDataQuerySchema.safeParse(c.req.query());
-  const q: z.infer<typeof adminDataQuerySchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
+  const parsed = adminDataViewSchema.safeParse(c.req.query());
+  const q: z.infer<typeof adminDataViewSchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
   try {
-    const rows = await d1.fetchAllWorkshopsD1(c.env, {
-      search: q.search,
-      verified: q.verified === "true" ? true : q.verified === "false" ? false : undefined,
-      source: q.source,
-      limit: q.limit,
-      offset: q.offset,
-    });
-    return c.html(adminAllDataPage(rows.map(d1.toWorkshop), q));
+    const rows = await moderation.listAllWorkshops(c.env, q);
+    return c.html(adminAllDataPage(rows, q, c.req.query("done")));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }
@@ -550,8 +557,8 @@ app.get("/api/admin/submissions", async (c) => {
  * Admin-only. Filtered/paginated list of ALL tambal_ban rows (verified and unverified) —
  * the only route that can list unverified rows outside the queue endpoint above.
  *
- * @query search,verified,source,limit,offset - adminDataQuerySchema
- * @returns 200 - HTML list fragment (#data-list HTMX swap target), not JSON
+ * @query search,verified,source,filter,limit,offset - adminDataViewSchema
+ * @returns 200 - HTML table rows (#data-list HTMX swap target), not JSON
  * @returns 400 - { error } - invalid query params
  * @returns 401 - { error: "Unauthorized" }
  * @returns 502 - { error } - Supabase read failed
@@ -559,7 +566,7 @@ app.get("/api/admin/submissions", async (c) => {
  */
 app.get("/api/admin/workshops", async (c) => {
   if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
-  const parsed = adminDataQuerySchema.safeParse(c.req.query());
+  const parsed = adminDataViewSchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
   try {
     const rows = await moderation.listAllWorkshops(c.env, parsed.data);
@@ -569,16 +576,27 @@ app.get("/api/admin/workshops", async (c) => {
   }
 });
 
+/** Moves the admin on after a decision, without a full reload. */
+function goTo(c: Context<{ Bindings: Env }>, path: string) {
+  c.header("HX-Location", JSON.stringify({ path, target: "#page-shell", select: "#page-shell", swap: "outerHTML" }));
+  return c.body(null);
+}
+
+/** `next` is the submission to open after a queue decision; anything but a UUID means the queue root. */
+function queuePath(next: string, done: "published" | "deleted"): string {
+  const id = moderation.parseId(next);
+  return id ? `/admin?id=${id}&done=${done}` : `/admin?done=${done}`;
+}
+
 /**
  * POST /api/admin/submissions/:id/publish
  *
- * Admin-only. The single public-visibility transition in the app: flips verified=true
- * and stamps verified_at on one row. One-way by design — there is no un-publish route;
- * reverting is a direct DB edit, not an API call. Idempotent: re-publishing an already
- * published row just re-stamps verified_at, so a double-click is harmless.
+ * Admin-only. Makes one row public: flips verified=true and stamps verified_at. Reverted by
+ * /api/admin/workshops/:id/unpublish. Idempotent: publishing again just re-stamps verified_at.
  *
  * @param id - path param, must be a UUID (rejected with 400 before any DB call otherwise)
- * @returns 200 - HTML toast (delivered out-of-band to #toast)
+ * @query next - sent by the review queue: respond with HX-Location to that submission
+ * @returns 200 - with `next`: empty body + HX-Location; without: HTML toast + the updated Data row
  * @returns 400 - { error: "Invalid ID" }
  * @returns 401 - { error: "Unauthorized" }
  * @returns 502 - HTML error toast - update failed
@@ -590,14 +608,12 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
     await moderation.publishWorkshop(c.env, id);
-    // Button uses hx-swap="none" — both the row's removal and the toast ride
-    // out-of-band, so a failed request below never touches the row at all.
-    return c.html(
-      `<div id="wksp-${id}" hx-swap-oob="delete"></div>` +
-      `<div id="toast" hx-swap-oob="innerHTML">${successToast("Diterbitkan.")}</div>`,
-    );
+    const next = c.req.query("next");
+    if (next !== undefined) return goTo(c, queuePath(next, "published"));
+    const row = await d1.fetchAdminWorkshopD1(c.env, id);
+    return c.html(successToast("Diterbitkan.") + (row ? adminDataRowUpdate(d1.toWorkshop(row)) : ""));
   } catch {
-    return c.html(`<div id="toast" hx-swap-oob="innerHTML">${errorToast("Gagal menerbitkan.")}</div>`, 502);
+    return c.html(errorToast("Gagal menerbitkan."), 502);
   }
 });
 
@@ -609,7 +625,8 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
  * already-removed row is a no-op.
  *
  * @param id - path param, must be a UUID (rejected with 400 before any DB call otherwise)
- * @returns 200 - empty body
+ * @query next - sent by the review queue: respond with HX-Location to that submission
+ * @returns 200 - empty body (with `next`: plus HX-Location)
  * @returns 400 - { error: "Invalid ID" }
  * @returns 401 - { error: "Unauthorized" }
  * @returns 502 - HTML error toast - delete failed
@@ -621,9 +638,85 @@ app.post("/api/admin/submissions/:id/remove", async (c) => {
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
     await moderation.removeWorkshop(c.env, id);
-    return c.html(`<div id="wksp-${id}" hx-swap-oob="delete"></div>`);
+    const next = c.req.query("next");
+    if (next !== undefined) return goTo(c, queuePath(next, "deleted"));
+    return c.body(null);
   } catch {
-    return c.html(`<div id="toast" hx-swap-oob="innerHTML">${errorToast("Gagal menghapus.")}</div>`, 502);
+    return c.html(errorToast("Gagal menghapus."), 502);
+  }
+});
+
+const EDIT_LABELS: Record<string, string> = {
+  name: "Nama bengkel", lat: "Latitude", lon: "Longitude", address: "Alamat", city: "Kota", district: "Kecamatan",
+  province: "Provinsi", phone: "Telepon", whatsapp: "WhatsApp", website: "Website", instagram: "Instagram", opening_hours: "Jam buka",
+};
+
+/**
+ * POST /api/admin/workshops/:id
+ *
+ * Admin-only. Saves the edit form, and publishes in the same statement when `publish` is "1".
+ * source and user_id cannot be changed; the photo can only be removed.
+ *
+ * @body adminEditSchema - submissionSchema's fields without image_url, plus remove_image and publish
+ * @query next - submission to open after publishing from the queue
+ * @returns 200 - empty body + HX-Location (queue or Data page)
+ * @returns 400 - { error: "Invalid ID" } or HTML error toast - malformed JSON or validation failure
+ * @returns 401 - { error: "Unauthorized" }
+ * @returns 404 - HTML error toast - no such workshop
+ * @returns 502 - HTML error toast - update failed
+ * @sideeffect Updates one tambal_ban row
+ */
+app.post("/api/admin/workshops/:id", async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.html(errorToast("Permintaan tidak valid"), 400);
+  }
+  const parsed = adminEditSchema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const label = EDIT_LABELS[String(issue?.path[0])] ?? "Isian";
+    return c.html(errorToast(`${label}: ${issue?.code === "too_big" ? "terlalu panjang" : issue?.message}`), 400);
+  }
+  const { publish, ...fields } = parsed.data;
+  try {
+    const before = await d1.fetchAdminWorkshopD1(c.env, id);
+    if (!before) return c.html(errorToast("Bengkel tidak ditemukan."), 404);
+    await d1.updateWorkshopD1(c.env, id, { ...fields, publish: publish === "1" });
+    const queued = before.source === "user" && !before.verified;
+    if (queued && publish === "1") return goTo(c, queuePath(c.req.query("next") ?? "", "published"));
+    return goTo(c, queued ? `/admin?id=${id}&done=saved` : `/admin/data?done=${publish === "1" ? "published" : "saved"}`);
+  } catch {
+    return c.html(errorToast("Gagal menyimpan. Coba lagi."), 502);
+  }
+});
+
+/**
+ * POST /api/admin/workshops/:id/unpublish
+ *
+ * Admin-only. Sets verified=false: the workshop leaves the public map and the Android API.
+ * Nothing is deleted; a user submission returns to the review queue.
+ *
+ * @returns 200 - HTML toast + the updated Data row
+ * @returns 400 - { error: "Invalid ID" }
+ * @returns 401 - { error: "Unauthorized" }
+ * @returns 502 - HTML error toast - update failed
+ * @sideeffect Updates tambal_ban.verified on one row
+ */
+app.post("/api/admin/workshops/:id/unpublish", async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    await d1.unpublishWorkshopD1(c.env, id);
+    const row = await d1.fetchAdminWorkshopD1(c.env, id);
+    return c.html(successToast("Terbit dibatalkan.") + (row ? adminDataRowUpdate(d1.toWorkshop(row)) : ""));
+  } catch {
+    return c.html(errorToast("Gagal membatalkan terbit."), 502);
   }
 });
 

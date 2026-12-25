@@ -374,11 +374,12 @@ Admin-only. Filtered, paginated list of **all** `tambal_ban` rows (verified and 
 |---|---|---|
 | `search` | string | matched against name/address/city |
 | `verified` | `"true"` \| `"false"` | filter by publish state |
+| `filter` | `"belum-tayang"` \| `"tanpa-nomor"` \| `"tanpa-foto"` \| `"alamat-kosong"` | not published; no phone and no WhatsApp; no photo; no address |
 | `source` | `"user"` \| `"osm"` | filter by provenance |
 | `limit` | number | 1-500, default 100 |
 | `offset` | number | default 0 |
 
-**Response:** an **HTML list fragment** (consumed by the `#data-list` HTMX swap), not JSON.
+**Response:** **HTML table rows** (consumed by the `#data-list` HTMX swap), not JSON.
 
 **Error Responses:**
 | Status | Reason |
@@ -391,19 +392,19 @@ Admin-only. Filtered, paginated list of **all** `tambal_ban` rows (verified and 
 
 ### POST /api/admin/submissions/:id/publish
 
-Admin-only. **The single public-visibility transition in the whole app.** Flips
-`verified=true` and stamps `verified_at` on one `tambal_ban` row.
+Admin-only. Makes one `tambal_ban` row public: sets `verified=true` and stamps `verified_at`.
+Reverted by `POST /api/admin/workshops/:id/unpublish`.
 
 **Path Parameter:** `id` — must be a valid UUID; a malformed ID is rejected with 400 before any
 database call.
 
-**One-way:** this route only ever sets `verified=true`. There is no un-publish route by
-design — reverting a mispublish is a direct database edit, not an API call.
+**Query Parameter:** `next` — sent by the review queue. The response is then an empty body with
+`HX-Location` to `/admin?id=<next>&done=published` (or `/admin?done=published` if `next` is not a UUID).
 
-**Idempotent:** re-publishing an already-published row just re-stamps `verified_at`; there is
-no separate row to duplicate, so a double-click is harmless.
+**Idempotent:** publishing again just re-stamps `verified_at`, so a double-click is harmless.
 
-**Response:** 200, HTML success toast (delivered out-of-band to the page's toast region).
+**Response:** 200. Without `next`: HTML success toast plus the updated row of the Data table
+(out-of-band).
 
 **Error Responses:**
 | Status | Reason |
@@ -417,15 +418,54 @@ no separate row to duplicate, so a double-click is harmless.
 ### POST /api/admin/submissions/:id/remove
 
 Admin-only. Permanently deletes one `tambal_ban` row. **Destructive and irreversible through
-the app** — the admin UI shows a confirm dialog before this fires.
+the app** — the admin UI shows a confirm sheet before this fires.
 
 **Path Parameter:** `id` — must be a valid UUID; malformed IDs are rejected with 400.
 
+**Query Parameter:** `next` — as for publish, with `done=deleted`.
+
 **Idempotent:** removing an already-removed row is a no-op (no matching row, no error).
 
-**Response:** 200, empty body on success (the row's card removes itself from the page).
+**Response:** 200, empty body (with `next`: plus `HX-Location`).
 
 **Error Responses:** same shape as publish — 401 unauthorized, 400 invalid ID, 502 on DB failure.
+
+---
+
+### POST /api/admin/workshops/:id
+
+Admin-only. Saves the edit form at `/admin/workshops/:id/edit`; with `publish` = `"1"` it also
+publishes, in the same statement.
+
+**Content-Type:** `application/json`
+
+**Request Body:** the fields and limits of `POST /api/submissions` **without** `image_url`, plus
+`remove_image` (boolean) and `publish` (`"0"` \| `"1"`, default `"0"`). `source`, `user_id`,
+`verified` and `image_url` in the body are ignored: a photo can only be removed.
+
+**Query Parameter:** `next` — the submission to open after publishing from the queue.
+
+**Response:** 200, empty body with `HX-Location`: back to the queue for a waiting user submission,
+otherwise to `/admin/data`.
+
+**Error Responses:**
+| Status | Reason |
+|---|---|
+| 401 | `{ "error": "Unauthorized" }` |
+| 400 | `{ "error": "Invalid ID" }`, or an HTML error toast naming the invalid field |
+| 404 | HTML error toast — no such workshop |
+| 502 | HTML error toast — the update failed |
+
+---
+
+### POST /api/admin/workshops/:id/unpublish
+
+Admin-only. Sets `verified=false`: the workshop leaves the public map, the public API and the
+Android app. Nothing is deleted; a user submission returns to the review queue.
+
+**Response:** 200, HTML success toast plus the updated row of the Data table (out-of-band).
+
+**Error Responses:** same shape as publish.
 
 ---
 
@@ -464,6 +504,6 @@ Admin-only. Same contract as bulk publish, but deletes the given rows.
 
 ## HTML Pages (not API, served by the same worker)
 
-`/`, `/login`, `/register`, `/submit`, `/admin/login`, `/admin`, `/admin/data`, `/admin/users`,
-`/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
+`/`, `/login`, `/register`, `/submit`, `/admin/login`, `/admin`, `/admin/data`,
+`/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
 reading and writing through the API routes documented above.

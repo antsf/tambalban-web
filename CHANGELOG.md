@@ -9,8 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - The footer names the running build: `TambalBan Web versi <version> (<commit>)`.
+- Admin review screen: the queue sits beside one submission with its photo, a map, every field
+  (*Belum ada data* where empty) and a warning when a published workshop is within 100 m. After a
+  decision the next submission opens.
+- Admin edit: all fields, the pin, services, and removing the photo, with *Simpan & tayangkan* as a
+  single step. Published workshops can be edited from the Data page.
+- Admin Data page: filters for unpublished, no phone or WhatsApp, no photo and no address, and
+  *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- Admin screens work on a phone, and *Hapus permanen* is now only in the review queue, with a
+  confirmation that says it cannot be undone.
 - Softer tyre-sign look, replacing the neo-brutalist styling that was live in between: rounded
   corners, 2px ink lines, shadows only on things that float, buttons that change color instead of
   moving when pressed, white pages and a white header without the tread. The white signboard still
@@ -21,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are labelled in Indonesian, and there is a "skip the map" link.
 
 ### Fixed
+- The review queue showed neither the photo nor the services of a submission before publishing.
 - Admin filter fields hid the keyboard focus ring behind a near-invisible tint.
 - "Lihat di peta" popups no longer disappear when the map reloads, and fit narrow screens.
 

@@ -4,7 +4,8 @@
 // (refresh-plan M2, "One service layer").
 import type { Env } from "./env";
 import * as d1 from "./d1";
-import type { adminDataQuerySchema } from "./validation";
+import type { adminDataViewSchema } from "./validation";
+import type { Workshop } from "./supabase";
 import type { z } from "zod";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,16 +23,19 @@ export function parseIdList(body: unknown): string[] {
   return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [];
 }
 
-export type AdminWorkshopsQuery = z.infer<typeof adminDataQuerySchema>;
+export type AdminWorkshopsQuery = z.infer<typeof adminDataViewSchema>;
 
 export function listUnverified(env: Env) {
   return d1.fetchUnverifiedD1(env);
 }
 
+const MISSING_BY_FILTER = { "tanpa-nomor": "nomor", "tanpa-foto": "foto", "alamat-kosong": "alamat" } as const;
+
 export async function listAllWorkshops(env: Env, query: AdminWorkshopsQuery) {
   const rows = await d1.fetchAllWorkshopsD1(env, {
     search: query.search,
-    verified: query.verified === "true" ? true : query.verified === "false" ? false : undefined,
+    verified: query.filter === "belum-tayang" ? false : query.verified === "true" ? true : query.verified === "false" ? false : undefined,
+    missing: query.filter && query.filter !== "belum-tayang" ? MISSING_BY_FILTER[query.filter] : undefined,
     source: query.source,
     limit: query.limit,
     offset: query.offset,
@@ -53,4 +57,48 @@ export function bulkPublish(env: Env, ids: string[]): Promise<void> {
 
 export function bulkRemove(env: Env, ids: string[]): Promise<void> {
   return d1.bulkRemoveD1(env, ids);
+}
+
+// ---------- web review screens ----------
+
+/** A published workshop this close to a submission is flagged as a possible duplicate. */
+export const DUPLICATE_METERS = 100;
+/** The review map only shows the nearest published workshop when it is this close. */
+const NEARBY_METERS = 500;
+
+export interface ReviewItem extends Workshop {
+  user_id: string | null;
+  sender_email: string | null;
+  /** Published workshops nearby, closest first. */
+  near: Array<{ id: string; name: string; lat: number; lon: number; meters: number }>;
+}
+
+export function metersBetween(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h = Math.sin(rad(bLat - aLat) / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(rad(bLon - aLon) / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(h));
+}
+
+function withNearby(rows: d1.AdminWorkshopD1[], nearby: d1.NearbyRowD1[]): ReviewItem[] {
+  return rows.map((row) => ({
+    ...d1.toWorkshop(row),
+    user_id: row.user_id,
+    sender_email: row.sender_email,
+    near: nearby
+      .filter((n) => n.for_id === row.id)
+      .map(({ for_id, ...n }) => ({ ...n, meters: metersBetween(row.lat, row.lon, n.lat, n.lon) }))
+      .filter((n) => n.meters <= NEARBY_METERS)
+      .sort((a, b) => a.meters - b.meters),
+  }));
+}
+
+/** Waiting submissions, oldest first. */
+export async function reviewQueue(env: Env): Promise<ReviewItem[]> {
+  const [rows, nearby] = await Promise.all([d1.fetchQueueD1(env), d1.fetchNearbyPublishedD1(env)]);
+  return withNearby(rows, nearby);
+}
+
+export async function reviewItem(env: Env, id: string): Promise<ReviewItem | null> {
+  const row = await d1.fetchAdminWorkshopD1(env, id);
+  return row ? withNearby([row], await d1.fetchNearbyPublishedD1(env, id))[0] : null;
 }
