@@ -76,8 +76,8 @@ Done when: CI green, no behaviour change visible to users except no silent trunc
 ## M3 · Public UI (L) · F1, F2, F3, F4
 
 - [ ] Home: location-first layout, nearest list with distance, call and route, filter chips.
-- [ ] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), numbered markers
-      matching the list, user location marker.
+- [ ] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), unnumbered
+      markers (a number counts a cluster), selected marker ringed, user location marker.
 - [ ] Detail page: map, actions, details with missing-data links, completeness meter, timestamps; 410 for
       closed workshops.
 - [ ] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m.

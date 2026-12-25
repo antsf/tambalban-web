@@ -506,6 +506,6 @@ Admin-only. Same contract as bulk publish, but deletes the given rows.
 ## HTML Pages (not API, served by the same worker)
 
 `/`, `/daftar` (`?q=` searches name, address or area; 50 rows), `/profil` (signed in, otherwise
-`/login?next=/profil`), `/login`, `/register`, `/submit`, `/offline`, `/admin/login`, `/admin`, `/admin/data`,
+`/login?next=/profil`), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
 `/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
 reading and writing through the API routes documented above. `/sw.js` is the service worker.

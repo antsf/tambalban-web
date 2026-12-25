@@ -8,24 +8,37 @@ permission denied** where it applies. They are listed per flow only when they di
 
 ## 1. Find the nearest workshop (F1, F2)
 
-1. Driver opens `/`. Above the map: heading, **Pakai lokasi saya** (primary), search field.
-2. Tap **Pakai lokasi saya** → browser permission prompt.
-   - Granted: coordinates rounded to 3 decimals → `GET /api/workshops?near=…&limit=20`.
-   - Denied or unavailable: notice *"Lokasi tidak bisa dipakai. Cari nama kota atau jalan."*, focus moves
-     to the search field. No retry loop.
-3. List shows up to 20 results sorted by distance: number, name, address (or *Alamat belum ada*),
-   distance, service tags, **Telepon** (if a phone exists, else *Nomor belum ada · Lengkapi* → F5) and
-   **Rute** (opens the device's maps app with the coordinates).
-4. The map shows the same numbered markers and the user's position. Panning loads by bounding box.
-5. **Tampilkan lebih jauh** fetches the next page. If the API returns `truncated`, the map says
-   *"Perbesar peta untuk melihat semua bengkel"*.
+1. Driver opens `/`: the map, a search field, and **Cari di sekitar saya**, the only yellow button.
+2. Tap **Cari di sekitar saya** → browser permission prompt.
+   - Granted: the map centres on the position rounded to 3 decimals and loads its bounding box
+     (`GET /api/workshops?minLat=…`), zooming out until there are 5 results or zoom 9. Distances are
+     measured on the device from the exact position, which is never sent.
+   - Otherwise **Kamu di mana?** with the search field and Jakarta, Surabaya, Bandung and Semarang.
+     The notice and the button depend on the cause, and there is no button that cannot work:
+     - permission can still be asked: *"Lokasi tidak bisa dipakai."* and **Izinkan lokasi**;
+     - blocked: *"Lokasi diblokir di peramban. Buka pengaturan situs, izinkan Lokasi, lalu muat ulang."*;
+     - GPS failed or timed out: *"Lokasi tidak ditemukan."* and **Coba cari lokasi lagi**;
+     - outside Indonesia or no geolocation: the reason, no button.
+3. Results, closest first (straight line, and the list says so). The nearest is selected, with **Rute**
+   (yellow) and **Detail**; the other rows have **Rute**. Tapping a row or a marker selects it. Panning
+   or zooming the map loads the new area.
+4. Markers have no numbers: a number counts a cluster. The selected marker is larger and ringed.
 
-Edge cases: no results within the area → *"Belum ada bengkel tercatat di sini"* plus **Tambah
-bengkel**. Location far outside Indonesia → treat as no location.
+### Search
+
+- From 2 characters, typing lists matching workshops (name, address or area; *jl* matches *jalan*)
+  with their distance, then **Cari "…" sebagai alamat atau kota** (`GET /api/geocode`, only when
+  pressed: it allows 10 requests a minute).
+- No match: **Belum tercatat**, with **Cari di sekitar saya**, the address search, and **Tambah
+  bengkel ini** (`/submit` with the name filled in).
+- On a phone the search takes the whole screen; **Tutup pencarian** or Escape returns to the map.
+
+Edge cases: nothing in the area → *"Belum ada bengkel tercatat di area ini. Geser peta atau cari nama
+kota."* A failed load says so, offers **Coba lagi** and keeps the previous results.
 
 ## 2. View a workshop (F3)
 
-1. From a list row, marker popup or a shared link `/workshops/:id`.
+1. From a list row, a search result or a shared link `/workshops/:id`.
 2. Shows: map with pin, distance (only if location is known this session), status badges
    (*Terverifikasi admin*, source), name, address, actions (**Telepon**, **Rute**, **Salin alamat**),
    details (hours, phone, WhatsApp, photo, services), completeness meter, **Usulkan perubahan**,

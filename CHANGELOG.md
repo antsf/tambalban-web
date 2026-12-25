@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Search as you type on the map: name, address or area, with distances. The address or city lookup
+  runs only when pressed. Nothing found offers the nearest ones, that lookup, or adding the workshop
+  with its name filled in. On phones searching takes the whole screen.
+- A location failure says why and offers only a button that can work, with city shortcuts.
 - Phones get *Peta*, *Daftar* and *Profil* tabs at the bottom. Detail, add, sign-in and register
   pages have a back button, and the detail actions and the submit button stay at the bottom of the
   screen.
@@ -26,23 +30,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- The home page is a map screen. On phones the map fills the top and the list sits in a panel below;
+  from 960px the list is a column beside the map. *Cari di sekitar saya* lists the closest first with
+  *Rute* and *Detail* on the selected one. Map popups, numbered rows and the "add a location" note
+  are gone; the selected marker is larger and ringed.
 - The header menu drawer is gone. From 960 px the header shows *Peta*, *Tambah bengkel*, *Masuk* or
   *Profil*, and the Play badge; *Keluar* moved to *Profil*. An admin session gets one *Admin* link.
 - Admin screens work on a phone, and *Hapus permanen* is now only in the review queue, with a
   confirmation that says it cannot be undone.
 - Softer tyre-sign look, replacing the neo-brutalist styling that was live in between: rounded
   corners, 2px ink lines, shadows only on things that float, buttons that change color instead of
-  moving when pressed, white pages and a white header without the tread. The white signboard still
-  holds the search and yellow is kept for the main action. Radius, line, color and shadow values
+  moving when pressed, white pages and a white header without the tread. Yellow is kept for
+  the main action. Radius, line, color and shadow values
   are design tokens.
 - Accessibility: all text on the public pages is at least 7:1, keyboard focus is a blue ring, main
   actions are 52-60px tall, call and route links name their workshop, map clusters and zoom buttons
-  are labelled in Indonesian, and there is a "skip the map" link.
+  are labelled in Indonesian, and the list comes before the map in reading order.
 
 ### Fixed
 - The review queue showed neither the photo nor the services of a submission before publishing.
 - Admin filter fields hid the keyboard focus ring behind a near-invisible tint.
-- "Lihat di peta" popups no longer disappear when the map reloads, and fit narrow screens.
+- *Cari di sekitar saya* sent the map area centred on the exact position; it is now centred on the
+  position rounded to about 100 m.
 
 ### Changed
 - New look taken from roadside tyre-repair signs: ink and signal-yellow colors, the self-hosted

@@ -45,7 +45,7 @@ IDs are referenced by flows, the plan and pull requests.
 
 ### Find
 
-- **F1 Nearest first.** "Pakai lokasi saya" asks for location only on tap. Results are sorted by
+- **F1 Nearest first.** "Cari di sekitar saya" asks for location only on tap. Results are sorted by
   straight-line distance and say so. Without location, search by place or name.
 - **F2 Map with clustering.** Markers cluster at low zoom. Data loads per viewport (bounding box) with a
   hard limit and an explicit "zoom in to see more" state, never a silent cut-off.
