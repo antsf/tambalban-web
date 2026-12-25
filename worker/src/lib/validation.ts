@@ -7,7 +7,7 @@ export const INDONESIA_BOUNDS = {
   maxLng: 141.0,
 } as const;
 
-function isInsideIndonesia(lat: number, lon: number): boolean {
+export function isInsideIndonesia(lat: number, lon: number): boolean {
   return (
     lat >= INDONESIA_BOUNDS.minLat &&
     lat <= INDONESIA_BOUNDS.maxLat &&

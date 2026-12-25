@@ -158,7 +158,10 @@ console.log("\n[3] Workshops API");
     const det = await get(`/workshops/${first.id}`);
     check("detail page returns 200", det.status === 200);
     check("detail page shows workshop name", det.text.includes(first.name));
-    check("detail page shows verified badge", det.text.includes("Terverifikasi"));
+    check("detail page names the data source", det.text.includes("Sumber: "));
+    check("detail page offers directions", det.text.includes("google.com/maps/dir/"));
+    const rowsOnly = await get(`/daftar/hasil?dekat=${first.lat},${first.lon}`);
+    check("/daftar/hasil returns rows without the page frame", rowsOnly.status === 200 && rowsOnly.text.includes(`/workshops/${first.id}`) && !rowsOnly.text.includes("<html"));
     const detBad = await get("/workshops/not-a-uuid");
     check("detail page rejects invalid UUID (404-ish)", detBad.status === 404 || detBad.text.includes("tidak ditemukan"));
   } else {

@@ -78,8 +78,8 @@ Done when: CI green, no behaviour change visible to users except no silent trunc
 - [ ] Home: location-first layout, nearest list with distance, call and route, filter chips.
 - [ ] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), unnumbered
       markers (a number counts a cluster), selected marker ringed, user location marker.
-- [ ] Detail page: map, actions, details with missing-data links, completeness meter, timestamps; 410 for
-      closed workshops.
+- [ ] Detail page: map, actions, filled details and one line naming what is missing (missing-data links
+      come with M4); 410 for closed workshops.
 - [ ] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m.
 - [ ] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
 

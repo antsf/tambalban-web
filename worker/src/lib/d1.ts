@@ -234,12 +234,41 @@ export async function fetchVerifiedWorkshopsD1(
   return results;
 }
 
-/** The /daftar page: name, address or area. Kept apart from the query /api/v2 uses, so Android responses never move. */
-export async function searchPublishedD1(env: Env, q: string, limit = 50): Promise<WorkshopRowD1[]> {
-  const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+export interface ListFilter {
+  q?: string;
+  phone?: boolean;
+  hours?: boolean;
+  /** Sort by distance from this [lat, lon] instead of by name. */
+  near?: [number, number];
+}
+
+/**
+ * The /daftar page. Kept apart from the query /api/v2 uses, so Android responses never move.
+ * Every word must match the name, address or area; one row past `limit` says there is more.
+ */
+export async function listPublishedD1(env: Env, f: ListFilter, limit = 50): Promise<WorkshopRowD1[]> {
+  const where = ["verified = 1"];
+  const params: unknown[] = [];
+  const words = (f.q ?? "").split(/\s+/).filter(Boolean);
+  // "Jalan" and "Jl." are written both ways, so they cannot narrow a search on their own.
+  const telling = words.filter((word) => !/^(jl\.?|jalan)$/i.test(word));
+  for (const word of (telling.length ? telling : words).slice(0, 8)) {
+    const like = `%${word.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    where.push("(name LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR district LIKE ? ESCAPE '\\')");
+    params.push(like, like, like, like);
+  }
+  if (f.phone) where.push(`NOT (${MISSING_SQL.nomor})`);
+  if (f.hours) where.push("TRIM(COALESCE(opening_hours, '')) <> ''");
+  let order = "name ASC";
+  if (f.near) {
+    // Flat distance orders points well enough here; a degree of longitude shrinks with latitude.
+    const [lat, lon] = f.near;
+    order = "(lat - ?) * (lat - ?) + (lon - ?) * (lon - ?) * ?";
+    params.push(lat, lat, lon, lon, Math.cos((lat * Math.PI) / 180) ** 2);
+  }
   const { results } = await env.DB.prepare(
-    `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE verified = 1 AND (name LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR district LIKE ? ESCAPE '\\') ORDER BY name ASC LIMIT ?`,
-  ).bind(like, like, like, like, limit + 1).all<WorkshopRowD1>();
+    `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`,
+  ).bind(...params, limit + 1).all<WorkshopRowD1>();
   return results;
 }
 

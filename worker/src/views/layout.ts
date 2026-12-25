@@ -39,7 +39,8 @@ export function layout(opts: LayoutOptions, body: string): string {
   const pageUrl = canonical ?? `${SITE_URL}/`;
   const pageTitle = `${title} · TambalBan`;
 
-  const link = (href: string, label: string, key: string) => navLink(href, label, active === key);
+  // A workshop's page belongs to the map.
+  const link = (href: string, label: string, key: string) => navLink(href, label, active === key || (active === "detail" && key === "home" && "true"));
 
   const adminLinks = () =>
     link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") +

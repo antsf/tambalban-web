@@ -1,5 +1,16 @@
 import { esc } from "./escape";
-import { PLAY_URL } from "../lib/site";
+import { LEGACY_IMAGE_ORIGIN, PLAY_URL, SITE_URL } from "../lib/site";
+
+/** image_url comes from contributors: only photos in our own storage are shown or linked. */
+export function storedPhoto(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const { protocol, origin } = new URL(url, SITE_URL);
+    return protocol === "https:" && (origin === SITE_URL || origin === LEGACY_IMAGE_ORIGIN) ? url : null;
+  } catch {
+    return null;
+  }
+}
 
 // Small typed string renderers, composed by Hono pages. `body` is authored HTML;
 // user-facing text and attribute values always pass through esc, never a DSL.
@@ -12,8 +23,9 @@ export function pageHeading(title: string, description: string): string {
 }
 /** In-app navigation: swap the page shell instead of reloading. */
 export const BOOST = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"';
-export function navLink(href: string, label: string, current: boolean, logout = false): string {
-  return `<a href="${esc(href)}" class="nav-link"${current ? ' aria-current="page"' : ""}${logout ? ' hx-boost="false"' : ` ${BOOST}`}>${esc(label)}</a>`;
+/** `current` "true" marks the section a page belongs to without claiming to be that page. */
+export function navLink(href: string, label: string, current: boolean | "true", logout = false): string {
+  return `<a href="${esc(href)}" class="nav-link"${current ? ` aria-current="${current === true ? "page" : current}"` : ""}${logout ? ' hx-boost="false"' : ` ${BOOST}`}>${esc(label)}</a>`;
 }
 export function field(id: string, label: string, value: string, opts: { type?: string; placeholder?: string; required?: boolean; hint?: string; autocomplete?: string } = {}): string {
   return `<div class="field"><label class="label" for="${esc(id)}">${esc(label)}</label>

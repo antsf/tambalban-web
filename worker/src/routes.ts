@@ -20,6 +20,7 @@ import {
   adminEditSchema,
   adminUsersQuerySchema,
   adminReviewsQuerySchema,
+  isInsideIndonesia,
 } from "./lib/validation";
 import {
   homePage,
@@ -28,6 +29,8 @@ import {
   registerPage,
   submitPage,
   daftarPage,
+  daftarResults,
+  type ListResult,
   profilPage,
   offlinePage,
   adminLoginPage,
@@ -129,17 +132,47 @@ app.get("/register", async (c) => {
   return c.html(registerPage(undefined, { email: null, admin: s.admin }, asNext(c.req.query("next"))));
 });
 
+/** `dekat` is "lat,lon", already rounded by ui.js to about 100 m (spec 7): round again, ignore anything else. */
+function nearParam(value: string | undefined): [number, number] | undefined {
+  const [lat = NaN, lon = NaN] = (value ?? "").split(",").map(Number);
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  return isInsideIndonesia(lat, lon) ? [round(lat), round(lon)] : undefined;
+}
+
+function listQuery(c: Context<{ Bindings: Env }>): d1.ListFilter {
+  const filters = (c.req.query("saring") ?? "").split(",");
+  return {
+    q: (c.req.query("q") ?? "").trim().slice(0, 100),
+    phone: filters.includes("telepon"),
+    hours: filters.includes("jam"),
+    near: nearParam(c.req.query("dekat")),
+  };
+}
+
+/** Never the whole table: nothing is read until there is a word, a point or a filter. */
+async function loadList(env: Env, list: d1.ListFilter): Promise<ListResult> {
+  if (!list.q && !list.near && !list.phone && !list.hours) return null;
+  try {
+    const rows = await d1.listPublishedD1(env, list, 50);
+    return { rows: rows.slice(0, 50).map(d1.toWorkshop), more: rows.length > 50 };
+  } catch {
+    return "failed";
+  }
+}
+
 app.get("/daftar", async (c) => {
   const s = await getSession(c);
-  const q = (c.req.query("q") ?? "").trim().slice(0, 100);
-  const session = { email: s.email, admin: s.admin };
-  if (!q) return c.html(daftarPage("", [], session));
-  try {
-    const rows = await d1.searchPublishedD1(c.env, q, 50);
-    return c.html(daftarPage(q, rows.slice(0, 50).map(d1.toWorkshop), session, { more: rows.length > 50 }));
-  } catch {
-    return c.html(daftarPage(q, [], session, { failed: true }), 502);
-  }
+  const list = listQuery(c);
+  const result = await loadList(c.env, list);
+  return c.html(daftarPage(list, result, { email: s.email, admin: s.admin }), result === "failed" ? 502 : 200);
+});
+
+// The rows alone, for ui.js: typing, filters and location neither reload /daftar nor change its address.
+app.get("/daftar/hasil", async (c) => {
+  const list = listQuery(c);
+  const result = await loadList(c.env, list);
+  c.header("Cache-Control", "no-store"); // the address carries the rounded position
+  return c.html(daftarResults(list, result), result === "failed" ? 502 : 200);
 });
 
 app.get("/profil", async (c) => {

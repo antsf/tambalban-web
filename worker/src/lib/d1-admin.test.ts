@@ -75,13 +75,23 @@ describe("admin queries on D1", () => {
     expect(await ids("alamat")).toEqual([OLDER, NEWER, FAR].sort());
   });
 
-  it("searches published rows by name, address or area for /daftar", async () => {
-    const ids = async (q: string, limit?: number) => (await d1.searchPublishedD1(env, q, limit)).map((r) => r.id);
-    expect(await ids("jalan contoh")).toEqual([LIVE]);
-    expect(await ids(NEWER)).toEqual([]);
-    expect(await ids("%")).toEqual([]);
+  it("lists published rows for /daftar by every word, filter or distance", async () => {
+    const ids = async (f: d1.ListFilter, limit?: number) => (await d1.listPublishedD1(env, f, limit)).map((r) => r.id);
+    expect(await ids({ q: "jalan contoh" })).toEqual([LIVE]);
+    expect(await ids({ q: "Jl. Contoh" })).toEqual([LIVE]); // the street is stored as "Jalan"
+    expect(await ids({ q: "contoh 33333333-4444" })).toEqual([]);
+    expect(await ids({ q: NEWER })).toEqual([]); // not published
+    expect(await ids({ q: "%" })).toEqual([]);
     // One row past the limit tells the page there is more.
-    expect(await ids("33333333", 1)).toEqual([LIVE, FAR]);
+    expect(await ids({ q: "33333333" }, 1)).toEqual([LIVE, FAR]);
+    expect(await ids({ near: [-6.3, 106.79] })).toEqual([FAR, LIVE]);
+    expect(await ids({ near: [-6.25, 106.79] })).toEqual([LIVE, FAR]);
+    // Blank does not count: LIVE's hours are spaces only.
+    expect(await ids({ hours: true })).toEqual([]);
+    expect(await ids({ phone: true })).toEqual([]);
+    await env.DB.prepare("UPDATE tambal_ban SET whatsapp = '0812', opening_hours = '24 jam' WHERE id = ?").bind(FAR).run();
+    expect(await ids({ hours: true, phone: true })).toEqual([FAR]);
+    await env.DB.prepare("UPDATE tambal_ban SET whatsapp = NULL, opening_hours = NULL WHERE id = ?").bind(FAR).run();
   });
 
   it("edits and publishes in one statement without touching source or sender", async () => {

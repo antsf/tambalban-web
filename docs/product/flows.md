@@ -36,16 +36,33 @@ permission denied** where it applies. They are listed per flow only when they di
 Edge cases: nothing in the area → *"Belum ada bengkel tercatat di area ini. Geser peta atau cari nama
 kota."* A failed load says so, offers **Coba lagi** and keeps the previous results.
 
+### List (`/daftar`, the *Daftar* tab on phones)
+
+- Nothing is listed until there is a position, a word or a filter. When the browser already allows
+  location, the closest 50 are listed at once, without a prompt. Otherwise **Cari di sekitar saya**
+  (yellow), the four cities and the search field.
+- A row: distance post (when measuring from a point), name, address or area, then the photo or an
+  arrow. Sorted by distance (by name without a point); the line above says how far the list reaches.
+- **Bisa ditelepon** (phone or WhatsApp) and **Ada jam buka** narrow the list.
+- Typing filters by every word over name, address and area; **Cari "…" sebagai alamat atau kota**
+  measures from that place instead. Nothing found: **Belum tercatat** and **Tambah bengkel** with the
+  name filled in.
+- **+ Tambah** floats above the tabs and steps aside while the list's own *Tambah bengkel* is visible.
+
 ## 2. View a workshop (F3)
 
 1. From a list row, a search result or a shared link `/workshops/:id`.
-2. Shows: map with pin, distance (only if location is known this session), status badges
-   (*Terverifikasi admin*, source), name, address, actions (**Telepon**, **Rute**, **Salin alamat**),
-   details (hours, phone, WhatsApp, photo, services), completeness meter, **Usulkan perubahan**,
-   *Laporkan tutup atau lokasi salah*, *Ditambahkan … · diperbarui …*.
-3. Each missing detail reads *Belum ada data · bantu lengkapi* and links to F5 with that field
-   preselected.
-4. A `closed` workshop returns 410 with *"Bengkel ini sudah tutup"* and nearby alternatives.
+2. Shows the photo, with a small map below the details, or without a photo the map on top. Then the
+   name; the distance, marked *Jarak garis lurus*, when the position is already known or the browser
+   already allows reading it (no prompt); *Sumber: OpenStreetMap* or *Sumber: kontributor*; and only the
+   details that are filled (address or area, phone, WhatsApp, hours, website, Instagram, services).
+3. The actions stick to the bottom: **Telepon** (yellow) and **Rute**. Without a phone number WhatsApp
+   is the yellow one; without either, **Tunjukkan rute** is. Nothing else is yellow.
+4. Missing data is named once: *"Belum ada data: alamat, telepon, jam buka, dan layanan."* **Bantu
+   lengkapi**, **Tambah foto** and *Laporkan tutup atau lokasi salah* appear with change requests (F5).
+5. From 960 px the details are a column beside the map, which also shows the workshops around;
+   **Kembali ke N bengkel** goes back to the list it came from.
+6. A `closed` workshop returns 410 with *"Bengkel ini sudah tutup"* and nearby alternatives.
    A `pending` or `rejected` one returns 404, except to its own submitter and admins.
 
 ## 3. Add a workshop (F4)
