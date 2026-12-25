@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
 import { readFileSync } from "node:fs";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
@@ -181,16 +181,23 @@ describe("shared Basecoat rendering", () => {
       expect(render).toContain('hx-target="#toast"');
     }
   });
-  it("renders a map-first discovery surface with reachable results, location, retry and no availability claims", () => {
+  it("renders a map screen with one yellow button, a named search field and no availability claims", () => {
     const html = homePage();
-    expect(html).toContain('class="discovery-grid"');
+    expect(html).toContain('class="discovery" data-view="intro"');
     expect(html).toContain('id="map" data-map="discovery"');
-    expect(html).toContain('href="#results-panel"');
+    expect(html).toContain('aria-label="Cari nama bengkel, alamat, atau kota"');
+    expect(html).toContain('action="/daftar"'); // searching still works without JavaScript
     expect(html).toContain('data-action="locate"');
     expect(html).toContain('data-action="retry-map"');
     expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('data-city="Semarang"');
+    expect(html.match(/data-variant="primary"/g)).toHaveLength(1);
+    expect(html).not.toContain('Tambah lokasi bengkel');
     expect(html).not.toContain('Buka sekarang');
     expect(html).not.toContain('const map=');
+  });
+  it("prefills the workshop name asked for from the map search, escaped", () => {
+    expect(submitPage("warga@example.test", false, undefined, 'Ban "Pak" <Slamet>')).toContain('value="Ban &quot;Pak&quot; &lt;Slamet&gt;"');
   });
   it("leaves moderation routes and existing filtering/selection surfaces intact", () => {
     const queue = adminQueuePage([submission], { selecting: true });
@@ -213,16 +220,17 @@ describe("shared Basecoat rendering", () => {
 // A deliberately small DOM/Leaflet boundary fake exercises the actual client script.
 // Browser focus, CSS, native dialog and real Leaflet are verified separately in Edge.
 // TODO: replace permissive VM-only fake shapes with typed DOM/Leaflet interfaces.
-function clientHarness() {
+function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = {}) {
   const listeners = new Map<string, Array<(event: any) => void>>();
   const nodes = new Map<string, any>();
-  const state = { created: 0, removed: 0, resized: 0, basecoat: [] as unknown[], requests: [] as any[] };
+  const state = { created: 0, removed: 0, resized: 0, basecoat: [] as unknown[], requests: [] as any[], move: () => {}, center: [] as number[] };
   const node = (id: string) => ({ id, dataset: {} as Record<string, string>, isConnected: true, children: [], value: '', textContent: '', hidden: false,
-    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, removeAttribute() {}, replaceChildren() { this.children = []; },
+    classList: ((names: Set<string>) => ({ toggle(name: string, on?: boolean) { if (on ?? !names.has(name)) names.add(name); else names.delete(name); }, add(name: string) { names.add(name); }, remove(name: string) { names.delete(name); }, contains(name: string) { return names.has(name); } }))(new Set()), setAttribute() {}, removeAttribute() {}, replaceChildren() { this.children = []; },
     querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}, removeEventListener() {},
     contains(other: any) { return other === this; }, append() {}, matches() { return false; }, getBoundingClientRect() { return { width: 800, height: 500 }; },
   });
-  ['count', 'map-hint', 'results-list', 'q', 'results-panel', 'location-status', 'map-status', 'retry-map'].forEach(id => nodes.set(id, node(id)));
+  ['count', 'map-hint', 'results-list', 'q', 'location-status', 'map-status', 'retry-map', 'suggest', 'suggest-note', 'suggest-status', 'search-clear', 'where-retry', 'where-retry-label', 'distance-note'].forEach(id => nodes.set(id, node(id)));
+  const groups = new Map<string, any[]>();
   const maps: any[] = [];
   const formFields: any[] = [];
   const forms = new Map<string, any>();
@@ -230,12 +238,13 @@ function clientHarness() {
     addEventListener(name: string, cb: any) { listeners.set(name, [...(listeners.get(name) || []), cb]); },
     getElementById(id: string) { return nodes.get(id) || null; },
     querySelector(selector: string) { return selector === '[data-map]' ? maps[0] || null : forms.get(selector) || null; },
-    querySelectorAll(selector: string) { return selector === '[data-map]' ? maps : selector === 'input, textarea, select' ? formFields : []; },
+    querySelectorAll(selector: string) { return selector === '[data-map]' ? maps : selector === 'input, textarea, select' ? formFields : groups.get(selector) || []; },
     createElement(tag: string) { return node(tag); },
   };
-  const leafletMap = { setView() { return this; }, on() { return this; }, off() { return this; },
+  // Like Leaflet, a size change fires moveend; state.move() is the driver panning.
+  const leafletMap = { setView(at: number[]) { state.center = at; return this; }, on(name: string, cb: () => void) { if (name === 'moveend') state.move = cb; return this; }, off() { return this; },
     getBounds() { return { getSouth: () => -10, getNorth: () => 5, getWest: () => 96, getEast: () => 140 }; },
-    invalidateSize() { state.resized++; }, remove() { state.removed++; }, stop() {},
+    invalidateSize() { state.resized++; state.move(); }, remove() { state.removed++; }, stop() {}, getZoom() { return 13; }, setZoom() {}, removeLayer() {},
   };
   const L = { map() { state.created++; return leafletMap; }, tileLayer() { return { addTo() { return { on() {} }; } }; },
     layerGroup() { return { addTo() { return this; }, clearLayers() {} }; },
@@ -243,17 +252,17 @@ function clientHarness() {
   };
   const fetch = (url: string, opts: any) => new Promise<any>(resolve => state.requests.push({ url, opts, resolve }));
   const window: any = { L, document, basecoat: { initAll(opts: any) { state.basecoat.push(opts); } },
-    matchMedia: () => ({ matches: true }), addEventListener() {}, location: { search: '', href: 'http://localhost/' },
+    matchMedia: (query: string) => ({ matches: query.includes('reduced-motion') ? opts.reducedMotion ?? true : true }), addEventListener() {}, location: { search: '', href: 'http://localhost/' },
     setTimeout, clearTimeout, requestAnimationFrame: (fn: any) => { fn(); return 1; }, cancelAnimationFrame() {},
   };
   // @ts-expect-error import.meta.url exists in Vitest's Node ESM runtime, not the Worker type library.
   runInNewContext(readFileSync(new URL('../../public/ui.js', import.meta.url), 'utf8'), {
-    window, document, navigator: {}, fetch, AbortController, URLSearchParams, URL, console,
+    window, document, navigator: opts.navigator ?? {}, fetch, AbortController, URLSearchParams, URL, console,
     FormData: class { constructor(private form: any = { values: {} }) {} append(name: string, value: unknown) { this.form.values[name] = value; } [Symbol.iterator]() { return Object.entries(this.form.values)[Symbol.iterator](); } },
     setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: window.requestAnimationFrame,
     ResizeObserver: class { observe() {} disconnect() {} },
   });
-  return { state, nodes, maps, formFields, forms, window, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body }); } };
+  return { state, nodes, maps, formFields, forms, groups, window, node, event(name: string, detail: any) { for (const cb of listeners.get(name) || []) cb({ detail, target: detail?.elt || document.body }); } };
 }
 
 describe("swap/history/Leaflet lifecycle", () => {
@@ -410,10 +419,148 @@ describe("swap/history/Leaflet lifecycle", () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     const html = h.nodes.get('results-list').innerHTML;
     expect(html).toContain('&lt;script&gt;');
-    expect(html).toContain('data-id="quote&quot;id"');
+    expect(html).toContain('data-workshop-id="quote&quot;id"');
+    expect(html).toContain('href="https://www.google.com/maps/dir/?api=1&destination=-6,106"');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('javascript:');
     h.window.TambalBanUI.dispose();
+  });
+});
+
+describe("map screen", () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const workshops = [
+    { id: "a", name: "Tambal Ban Patanjung", lat: -6.262, lon: 106.79, address: "Jl. Radio Dalam Raya" },
+    { id: "b", name: "Andala <Ban>", lat: -6.26, lon: 106.79, address: null },
+    { id: "c", name: "Ottoban", lat: -6.18, lon: 106.79, address: "Tanjung Duren Raya" },
+    { id: "d", name: "JK Wheel", lat: -6.251, lon: 106.79, address: null },
+    { id: "e", name: "Revo Wheels", lat: -6.3, lon: 106.79, address: null },
+  ];
+  function mapScreen(opts: Parameters<typeof clientHarness>[0] = {}) {
+    const h = clientHarness(opts);
+    const root = h.node("discovery"); root.dataset.view = "intro"; h.forms.set(".discovery", root);
+    const container = h.node("map"); container.dataset.map = "discovery"; h.maps.push(container);
+    h.window.TambalBanUI.init();
+    const click = (action: string, dataset: Record<string, string> = {}) => h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? { dataset: { action, ...dataset }, closest: () => null } : null } });
+    const type = (value: string) => { const q = h.nodes.get("q"); q.value = value; h.event("input", { elt: q }); };
+    const answer = async (rows: unknown) => { h.state.requests.at(-1).resolve({ ok: true, json: async () => rows }); await tick(); };
+    const html = (id: string) => h.nodes.get(id).innerHTML as string;
+    return { h, root, click, type, answer, html };
+  }
+
+  it("suggests by name or address and asks the geocoder only when pressed", async () => {
+    const { h, click, type, answer, html } = mapScreen();
+    type("jalan radio");
+    expect(h.state.requests.at(-1).url).toBe("/api/workshops");
+    await answer(workshops);
+    expect(html("suggest")).toContain("Tambal Ban Patanjung");
+    expect(html("suggest")).not.toContain("Ottoban");
+    expect(html("suggest")).toContain("Cari “jalan radio” sebagai alamat atau kota");
+    expect(h.state.requests.some(request => request.url.startsWith("/api/geocode"))).toBe(false);
+    click("search-place");
+    expect(h.state.requests.at(-1).url).toBe("/api/geocode?q=jalan+radio");
+    h.state.requests.at(-1).resolve({ ok: false, status: 429 }); await tick();
+    expect(h.nodes.get("suggest-note").textContent).toContain("Terlalu banyak");
+    h.window.TambalBanUI.dispose();
+  });
+
+  it("escapes and marks a match, and offers to add what is not listed", async () => {
+    const { h, type, answer, html } = mapScreen();
+    type("ban"); await answer(workshops);
+    expect(html("suggest")).toContain("Andala &lt;<mark>Ban</mark>&gt;");
+    const requests = h.state.requests.length;
+    type("Ban Pak Slamet"); await tick();
+    expect(h.state.requests).toHaveLength(requests); // the list is fetched once
+    expect(html("suggest")).toContain("Belum tercatat");
+    expect(html("suggest")).toContain('href="/submit?name=Ban%20Pak%20Slamet"');
+    h.window.TambalBanUI.dispose();
+  });
+
+  it.each([
+    [1, "prompt", "tidak bisa dipakai", "Izinkan lokasi"],
+    [1, "denied", "diblokir", ""],
+    [1, undefined, "diblokir", ""], // no Permissions API
+    [3, "granted", "tidak ditemukan", "Coba cari lokasi lagi"],
+  ])("explains location error %s with permission %s and offers only a button that can work", async (code, permission, message, button) => {
+    const navigator = {
+      geolocation: { getCurrentPosition: (_ok: unknown, fail: (error: { code: number }) => void) => fail({ code }) },
+      permissions: permission ? { query: async () => ({ state: permission }) } : undefined,
+    };
+    const { h, root, click, html } = mapScreen({ navigator });
+    click("locate"); await tick();
+    expect(root.dataset.view).toBe("where");
+    expect(html("location-status")).toContain(message);
+    expect(h.nodes.get("where-retry").hidden).toBe(!button);
+    expect(h.nodes.get("where-retry-label").textContent).toBe(button);
+    h.window.TambalBanUI.dispose();
+  });
+
+  it("lists the closest first after locating, and measures from a city when one is picked", async () => {
+    const navigator = { geolocation: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude: -6.250149, longitude: 106.790381 } }) } };
+    const { h, root, click, answer, html } = mapScreen({ navigator });
+    const loaded = () => new Promise(resolve => setTimeout(resolve, 300)); // reloads wait 250 ms
+    click("locate");
+    expect(root.dataset.view).toBe("results");
+    expect(h.state.center).toEqual([-6.25, 106.79]); // only ~100 m leaves the device
+    await loaded(); await answer(workshops);
+    expect(h.nodes.get("count").textContent).toBe("5 bengkel di dekatmu");
+    expect(h.nodes.get("distance-note").textContent).toBe("Garis lurus");
+    expect(html("results-list").indexOf("JK Wheel")).toBeLessThan(html("results-list").indexOf("Andala"));
+    click("city", { city: "Jakarta", lat: "-6.1754", lon: "106.8272" });
+    await loaded(); await answer(workshops);
+    expect(h.nodes.get("count").textContent).toBe("5 bengkel di sekitar Jakarta");
+    expect(h.nodes.get("distance-note").textContent).toBe("Garis lurus dari pusat Jakarta");
+    expect(h.state.requests.some(request => request.url.startsWith("/api/geocode"))).toBe(false);
+    h.window.TambalBanUI.dispose();
+  });
+
+  it("takes the whole phone screen on tap or typing, but not when merely tabbed to", () => {
+    const { h, root, click } = mapScreen();
+    const behind = h.node("behind") as { inert?: boolean };
+    h.groups.set(".discovery .panel-head, .discovery .panel-body, .discovery .map-panel, .bottom-nav", [behind]);
+    h.event("focusin", { elt: h.nodes.get("q") });
+    expect(root.classList.contains("is-searching")).toBe(false);
+    expect(behind.inert).toBeFalsy();
+    h.event("click", { elt: h.nodes.get("q") });
+    expect(root.classList.contains("is-searching")).toBe(true);
+    expect(behind.inert).toBe(true);
+    click("search-close");
+    expect(root.classList.contains("is-searching")).toBe(false);
+    expect(behind.inert).toBe(false);
+    h.window.TambalBanUI.dispose();
+  });
+
+  it("reloads when the map is moved, not when only its size changes", () => {
+    vi.useFakeTimers();
+    try {
+      const { h } = mapScreen();
+      expect(h.state.requests).toHaveLength(1);
+      h.window.TambalBanUI.init(); // resizes the live map
+      vi.advanceTimersByTime(1000);
+      expect(h.state.requests).toHaveLength(1);
+      h.state.move();
+      vi.advanceTimersByTime(300);
+      expect(h.state.requests).toHaveLength(2);
+      h.window.TambalBanUI.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("types example searches into the idle field and stops when it is focused", () => {
+    vi.useFakeTimers();
+    try {
+      const h = clientHarness({ reducedMotion: false });
+      const q = h.nodes.get("q");
+      vi.advanceTimersByTime(1600);
+      expect(q.placeholder).toBe("T");
+      vi.advanceTimersByTime(80 * 19);
+      expect(q.placeholder).toBe("Tambal Ban Patanjung");
+      vi.advanceTimersByTime(1600);
+      expect(q.placeholder).toBe("J");
+      h.event("focusin", { elt: q });
+      vi.advanceTimersByTime(10_000);
+      expect(q.placeholder).toBe("Nama, alamat, atau kota");
+      h.window.TambalBanUI.dispose();
+    } finally { vi.useRealTimers(); }
   });
 });
 

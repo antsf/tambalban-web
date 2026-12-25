@@ -114,7 +114,8 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Component | Status | Variants / states | Notes |
 |---|---|---|---|
 | Button | Exists | `primary`, `outline`, `ghost`, `destructive`; sizes 44 / 52; disabled, busy | One `primary` per view |
-| Field (label + input + hint) | Exists | default, focus, invalid (message below, `aria-invalid`), read-only | Label always visible; placeholder is an example, never the label |
+| Field (label + input + hint) | Exists | default, focus, invalid (message below, `aria-invalid`), read-only | Label always visible; placeholder is an example, never the label (the map search is the one exception) |
+| Map search | Exists | idle, typing, results, nothing found, load failed | A search icon instead of a visible label (named by `aria-label`). Idle, the placeholder types example searches; not when focused, filled or with reduced motion. **×** clears it |
 | Checkbox | Exists | checked, unchecked, disabled | Whole row is the hit target |
 | Notice | Exists | `error`, `success`; **new** `warning`, `info` | `role="alert"` only for errors |
 | Navigation link | Exists | current (`aria-current`) | Desktop header and admin tabs |
@@ -126,10 +127,10 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Card | Exists | | Border, no shadow |
 | Filter chip | New | off, on (`aria-pressed`), with count | Toggle buttons, not checkboxes |
 | Badge | New (generalise) | verified, source, pending, closed, service | Text always present |
-| Workshop row | New | with/without phone, with/without address, selected | Number matches its map marker |
+| Workshop row | Exists (map) | with/without address, selected | Distance post, name, *Rute*. The selected row adds a yellow *Rute* and *Detail* |
 | Missing-data link | New | | Warning colors; goes to F5 with the field preselected |
 | Completeness meter | New | 0–6 | Number in text, bar is decorative |
-| Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; marker number = list number |
+| Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; markers carry no numbers (a number counts a cluster). The selected one is larger, ringed yellow and kept out of clusters |
 | Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
 | Queue item (admin) | Exists (new workshops) | selected, selectable, flags, photo; **new** kind | Oldest first |
 | Review panel (admin) | Exists (new workshops); per kind is new | with/without photo, possible duplicate | Warnings first, then photo and map, then every field |
@@ -138,7 +139,7 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Confirmation sheet (admin) | Exists | destructive, plain | Native `<dialog>`; bottom sheet below 960 px, focus starts on cancel |
 | Diff table (admin) | New | unchanged, changed (tint), missing (`—`) | Checkbox per row with an `aria-label` naming the field |
 | Toast | Exists | success, error | Polite live region |
-| Empty state | New | | Says what is missing and offers the next action |
+| Empty state | Exists (map search) | | Says what is missing and offers the next action |
 
 ### Phone and installable web
 
@@ -149,6 +150,15 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 - Manifest icons: SVG, 192, 512 and a maskable 512.
 - The service worker (`/sw.js`, cache named after the commit) stores static files only, network first.
   A page that cannot load shows `/offline`. Pages, `/api/*` and photos are never stored.
+
+### Map screen (`/`)
+
+- Below 960 px: the map fills the screen with the search field floating on it; a panel below holds
+  *Ban bocor?* and *Cari di sekitar saya*, then the results (a fixed 46% of the height, so loading
+  does not move the map). Searching takes the whole screen.
+- From 960 px: a 400 px column (heading, button, search, results) beside the map. Once results show,
+  the button is outlined: the selected row's *Rute* is the yellow one.
+- Without location the panel asks *Kamu di mana?* with city shortcuts (flows.md §1).
 
 ### Admin screens
 
@@ -167,10 +177,10 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 
 - Bahasa Indonesia, plain and short. Address the visitor as **kamu**, informal but polite. Admin screens use
   neutral wording.
-- Buttons are verbs: *Pakai lokasi saya*, *Kirim usulan*, *Terapkan yang dicentang*.
+- Buttons are verbs: *Cari di sekitar saya*, *Kirim usulan*, *Terapkan yang dicentang*.
 - Say what happened and what to do next: *"Lokasi tidak bisa dipakai. Cari nama kota atau jalan."*
 - Missing data: *Belum ada data* / *Alamat belum ada* / *Nomor belum ada*, never "N/A" or an empty space.
-- Distance is labelled as straight-line where it matters: *"Jarak garis lurus dari lokasimu."*
+- Distance is labelled as straight-line where it matters: *"Garis lurus"*.
 - Numbers: Indonesian format (`1,2 km`, `07.00–21.00`). Phone numbers as stored, grouped for reading.
 - Data attribution on every page that shows OSM-derived rows: *Data: kontributor TambalBan & © OpenStreetMap (ODbL).*
 - No emoji in the UI. Icons are inline stroke SVG with `aria-hidden="true"` next to a text label.

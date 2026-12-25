@@ -11,8 +11,19 @@
   const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const inIndonesia = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && lat >= -11 && lat <= 6 && lon >= 95 && lon <= 141;
-  const services = { motorcycle_tyres: 'Ban motor', car_tyres: 'Ban mobil', truck_tyres: 'Ban truk', tubeless_repair: 'Tambal tubeless', vulcanizer: 'Vulkanisir', balancing: 'Balancing', spooring: 'Spooring', roadside_service: 'Servis panggilan' };
   const boostedLink = 'hx-boost="true" hx-target="#page-shell" hx-select="#page-shell" hx-swap="outerHTML"';
+  const phone = () => window.matchMedia('(max-width: 959px)').matches;
+  // The search placeholder types out examples of what can be searched.
+  const HINTS = ['Tambal Ban Patanjung', 'Jalan Radio Dalam', 'Surabaya', 'JK Wheel', 'Tanjung Duren Raya', 'Bandung'];
+  const HINT_IDLE = 'Nama, alamat, atau kota';
+  const HINT_CHAR_MS = 80;
+  const HINT_PAUSE_MS = 1600;
+  const svg = paths => `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+  const turnIcon = svg('<path d="M9 19v-7a3 3 0 0 1 3-3h7"/><path d="m15 5 4 4-4 4"/>');
+  const locateIcon = svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
+  const pinIcon = svg('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>');
+  const plusIcon = svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>');
+  const chevron = svg('<path d="m9 5 7 7-7 7"/>');
   function kmBetween(a, lat, lon) {
     const rad = deg => deg * Math.PI / 180;
     const h = Math.sin(rad(lat - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(lat)) * Math.sin(rad(lon - a[1]) / 2) ** 2;
@@ -29,7 +40,7 @@
     if (!window.L.divIcon) return {};
     // The submission pin points at its spot with its tip; round markers sit centred on theirs.
     const anchor = [size / 2, className === 'ban-pin' ? size : size / 2];
-    return { icon: window.L.divIcon({ className, iconSize: [size, size], iconAnchor: anchor, popupAnchor: [0, -size / 2] }) };
+    return { icon: window.L.divIcon({ className, iconSize: [size, size], iconAnchor: anchor }) };
   }
   function markerLayer(map) {
     if (!window.L.markerClusterGroup) return window.L.layerGroup().addTo(map);
@@ -38,9 +49,11 @@
       iconCreateFunction: cluster => window.L.divIcon({ className: 'ban-cluster', html: `${cluster.getChildCount()}<span class="sr-only"> bengkel, perbesar peta</span>`, iconSize: [48, 48] })
     }).addTo(map);
   }
-  function route(row) {
-    if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
-    return `<a href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}" target="_blank" rel="noopener noreferrer" aria-label="Rute ke ${escape(row.name)}" class="contact-link">Rute</a>`;
+  const hasPoint = row => Number.isFinite(row.lat) && Number.isFinite(row.lon);
+  const detailPath = row => `/workshops/${encodeURIComponent(row.id)}`;
+  function routeLink(row, variant, label = 'Rute') {
+    if (!hasPoint(row)) return '';
+    return `<a class="btn route" data-variant="${variant}" href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}" target="_blank" rel="noopener noreferrer" aria-label="Rute ke ${escape(row.name)}">${label}</a>`;
   }
   function distancePost(row, origin) {
     if (!origin || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return '';
@@ -49,26 +62,11 @@
     const value = near ? String(Math.max(10, Math.round(km * 100) * 10)) : km.toLocaleString('id-ID', { maximumFractionDigits: km < 10 ? 1 : 0 });
     return `<span class="patok"><b>${value}</b><small>${near ? 'm' : 'km'}</small></span>`;
   }
-  function contactLinks(row) {
-    const result = [];
-    const name = escape(row.name);
-    const whatsapp = String(row.whatsapp || '').replace(/\D/g, '');
-    const phone = String(row.phone || '').replace(/[^+\d()-]/g, '');
-    if (whatsapp) result.push(`<a href="https://wa.me/${escape(whatsapp)}" aria-label="WhatsApp ${name}" class="contact-link utama">WhatsApp</a>`);
-    if (phone) result.push(`<a href="tel:${escape(phone)}" aria-label="Telepon ${name}" class="contact-link utama">Telepon</a>`);
-    // A persisted URL is still untrusted. Escaping alone cannot block javascript:.
-    try {
-      const url = new URL(row.website);
-      if (['http:', 'https:'].includes(url.protocol)) result.push(`<a href="${escape(url.href)}" target="_blank" rel="noopener noreferrer" class="contact-link">Website ↗</a>`);
-    } catch (_) { /* no public website */ }
-    return result.join('');
-  }
-  function popup(row) {
-    return `<div class="workshop-popup"><strong>${escape(row.name)}</strong><p>${escape([row.address, row.city, row.province].filter(Boolean).join(', '))}</p>${row.opening_hours ? `<p>Jam tercatat: ${escape(row.opening_hours)}</p>` : ''}<a href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>Lihat detail</a><div class="contact-links">${contactLinks(row)}${route(row)}</div></div>`;
-  }
+  // The chosen row shows the yellow Rute and Detail; the others a quiet Rute (CSS).
   function resultRow(row, origin) {
-    const available = Object.keys(services).filter(key => row[key]).slice(0, 3);
-    return `<li class="result-row" data-workshop-id="${escape(row.id)}"><div class="result-top"><div class="result-main"><a class="result-name" href="/workshops/${encodeURIComponent(row.id)}" ${boostedLink}>${escape(row.name)}</a><p class="result-address">${escape([row.address, row.city].filter(Boolean).join(', ') || 'Alamat belum dicatat')}</p></div>${distancePost(row, origin)}</div>${available.length ? `<p class="service-tags">${available.map(key => `<span class="badge">${services[key]}</span>`).join('')}</p>` : ''}<div class="contact-links">${contactLinks(row)}${route(row)}<button type="button" class="btn map-link" data-variant="ghost" data-action="select-workshop" data-id="${escape(row.id)}" aria-label="Lihat ${escape(row.name)} di peta" aria-pressed="false">Lihat di peta</button></div></li>`;
+    const post = distancePost(row, origin);
+    const where = post ? '' : escape([row.address, row.city].filter(Boolean).join(', '));
+    return `<li class="result-row" data-workshop-id="${escape(row.id)}"><div class="result-top">${post}<div class="result-main"><a class="result-name" href="${detailPath(row)}" ${boostedLink}>${escape(row.name)}</a>${where ? `<p class="result-address">${where}</p>` : ''}</div>${routeLink(row, 'outline')}</div><div class="result-actions">${routeLink(row, 'primary', turnIcon + 'Rute')}<a class="btn" data-variant="outline" href="${detailPath(row)}" aria-label="Detail ${escape(row.name)}" ${boostedLink}>Detail</a></div></li>`;
   }
   function toast(message, error = false) {
     const target = byId('toast');
@@ -78,31 +76,70 @@
   function discovery() { return Array.from(maps.values()).find(state => state.kind === 'discovery'); }
   function picker() { return Array.from(maps.values()).find(state => state.kind === 'picker'); }
   function busy(value) { const el = byId('map-status'); if (el) el.setAttribute('aria-busy', String(value)); }
+  // A size change alone must not reload the list: on a phone the panel's content sets the map's
+  // height, so reloading would resize it again, forever (most visibly while requests fail).
   function resize(state) {
     if (!alive(state)) return;
-    state.map.invalidateSize({ pan: false });
+    state.resizing = true;
+    state.map.invalidateSize({ pan: false }); // fires moveend synchronously
+    state.resizing = false;
+  }
+  // The chosen marker leaves its cluster, so it is always visible and stands out.
+  function paintMarker(state, id, selected) {
+    const pin = state.markers.get(id);
+    if (!pin) return;
+    if (pin.setIcon && window.L.divIcon) pin.setIcon(marker(selected ? 'ban-marker is-selected' : 'ban-marker', selected ? 40 : 32).icon);
+    pin.setZIndexOffset?.(selected ? 1000 : 0);
+    if (selected) { state.layer.removeLayer?.(pin); pin.addTo(state.map); }
+    else { state.map.removeLayer(pin); state.layer.addLayer?.(pin); }
   }
   function markSelected(state, id) {
+    if (state.selected !== id) paintMarker(state, state.selected, false);
     state.selected = id;
-    document.querySelectorAll('[data-workshop-id]').forEach(row => {
-      const selected = row.dataset.workshopId === id;
-      row.classList.toggle('is-selected', selected);
-      row.querySelector('[data-action="select-workshop"]')?.setAttribute('aria-pressed', String(selected));
-    });
+    paintMarker(state, id, true);
+    document.querySelectorAll('[data-workshop-id]').forEach(row => row.classList.toggle('is-selected', row.dataset.workshopId === id));
   }
-  function showPopup(state, marker) {
-    if (state.layer.zoomToShowLayer) state.layer.zoomToShowLayer(marker, () => marker.openPopup());
-    else marker.openPopup();
-  }
-  function selectWorkshop(id) {
+  // data-view picks what the panel shows: intro, results, or where ("Kamu di mana?").
+  function setView(name) {
+    const root = document.querySelector('.discovery');
+    if (!root) return;
+    root.dataset.view = name;
+    // One yellow action per screen: once results are chosen from, their Rute is the yellow one.
+    document.querySelector('.locate-cta')?.setAttribute('data-variant', name === 'intro' ? 'primary' : 'outline');
     const state = discovery();
-    const marker = state?.markers.get(id);
-    if (!marker) return;
+    if (state) resize(state);
+  }
+  // A tapped marker or row becomes the chosen workshop. The map moves only if its marker is
+  // covered: a move reloads the list under the driver's finger.
+  function selectWorkshop(id) {
+    const state = discovery(); const pin = state?.markers.get(id);
+    if (!pin) return;
+    setView('results');
     markSelected(state, id);
-    state.map.setView(marker.getLatLng(), Math.max(state.map.getZoom(), 14), { animate: !reducedMotion() });
-    state.openId = id;
-    showPopup(state, marker);
-    state.container.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (pin.getLatLng) state.map.panInside?.(pin.getLatLng(), { paddingTopLeft: [32, 96], paddingBottomRight: [32, 48], animate: !reducedMotion() });
+    document.querySelector('.result-row.is-selected')?.scrollIntoView({ block: 'nearest' });
+  }
+  function resultsHeading(state, count) {
+    if (state.place) return `${count} bengkel di sekitar ${state.place.label}`;
+    let near = false;
+    if (state.origin) {
+      const bounds = state.map.getBounds(); const [lat, lon] = state.origin;
+      near = state.map.getZoom?.() >= 11 && lat >= bounds.getSouth() && lat <= bounds.getNorth() && lon >= bounds.getWest() && lon <= bounds.getEast();
+    }
+    return `${count} bengkel ${near ? 'di dekatmu' : 'di area peta'}`;
+  }
+  function addMe(state) {
+    if (window.L.divIcon) state.me = window.L.marker(state.origin, { title: 'Lokasi Anda', alt: 'Lokasi Anda', interactive: false, zIndexOffset: 2000, ...marker('user-dot', 18) }).addTo(state.map);
+  }
+  // Centre on the driver (place = null) or on a searched place; distances are measured from there.
+  function showArea(state, at, place, zoom) {
+    if (state.me) { state.map.removeLayer(state.me); state.me = null; }
+    state.origin = at; state.place = place; state.widen = state.reselect = true;
+    text('location-status', '');
+    setView('results');
+    // The list request sends the map's bounds: centre on ~100 m, so the exact position stays here (spec 7).
+    state.map.setView(at.map(value => Math.round(value * 1000) / 1000), zoom, { animate: !reducedMotion() });
+    schedule(state);
   }
   function schedule(state) {
     // Invalidate immediately, not after debounce: even a transport ignoring abort
@@ -124,10 +161,9 @@
       minLat: Math.max(-90, bounds.getSouth()).toFixed(4), maxLat: Math.min(90, bounds.getNorth()).toFixed(4),
       minLng: Math.max(-180, bounds.getWest()).toFixed(4), maxLng: Math.min(180, bounds.getEast()).toFixed(4),
     });
-    const query = byId('q')?.value.trim();
-    if (query) params.set('search', query);
     busy(true);
     text('map-hint', 'Memuat lokasi bengkel…');
+    byId('map-status')?.classList.remove('has-error');
     const retry = byId('retry-map'); if (retry) retry.hidden = true;
     try {
       const response = await fetch('/api/workshops?' + params, { signal: controller.signal });
@@ -136,29 +172,30 @@
       if (!Array.isArray(rows)) throw new Error('Invalid workshop response');
       if (!alive(state) || sequence !== state.sequence) return;
       // A "nearest" list with one or two entries is not much help: widen until there is a choice.
-      if (state.widen && rows.length < 5 && state.map.getZoom() > 9) { state.map.setZoom(state.map.getZoom() - 1); return; }
+      if (state.widen && rows.length < 5 && state.map.getZoom() > 9) { state.map.setZoom(Math.max(9, state.map.getZoom() - 2)); return; }
       state.widen = false;
-      // Reloading after a pan replaces every marker, which closes popups; openId remembers
-      // the one the user asked for until they close it themselves.
-      state.redrawing = true;
+      paintMarker(state, state.selected, false); // back into the cluster layer before it is cleared
       state.layer.clearLayers(); state.markers.clear();
-      state.redrawing = false;
       for (const row of rows) {
-        if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
-        const pin = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 32) }).addTo(state.layer).bindPopup(popup(row), { maxWidth: Math.min(240, (state.container.clientWidth || 360) - 76), autoPanPadding: [8, 8] });
-        pin.on('click', () => { state.openId = row.id; markSelected(state, row.id); });
+        if (!hasPoint(row)) continue;
+        const pin = window.L.marker([row.lat, row.lon], { title: row.name, alt: row.name, ...marker('ban-marker', 32) }).addTo(state.layer);
+        pin.on('click', () => selectWorkshop(row.id));
         state.markers.set(row.id, pin);
       }
-      text('count', rows.length + ' bengkel di area peta');
-      text('map-hint', rows.length ? 'Pilih bengkel untuk detail atau hubungi langsung.' : 'Belum ada bengkel di area ini. Geser peta, ubah pencarian, atau tambah lokasi bengkel.');
+      const sorted = arrange(rows, state.origin);
+      // With a starting point the closest one is chosen, so Rute is one tap away.
+      if (state.reselect || !state.markers.has(state.selected)) state.selected = state.origin ? sorted.find(hasPoint)?.id ?? null : null;
+      state.reselect = false;
+      text('count', resultsHeading(state, rows.length));
+      text('distance-note', !state.origin ? '' : state.place ? `Garis lurus dari ${state.place.from}` : 'Garis lurus');
+      text('map-hint', rows.length ? '' : 'Belum ada bengkel tercatat di area ini. Geser peta atau cari nama kota.');
       const list = byId('results-list');
-      if (list) { list.innerHTML = arrange(rows, state.origin).map(row => resultRow(row, state.origin)).join(''); window.htmx?.process(list); }
+      if (list) { list.innerHTML = sorted.map(row => resultRow(row, state.origin)).join(''); window.htmx?.process(list); }
       markSelected(state, state.selected);
-      const wanted = state.markers.get(state.openId);
-      if (wanted) showPopup(state, wanted);
     } catch (error) {
       if (!alive(state) || sequence !== state.sequence || error.name === 'AbortError') return;
       text('map-hint', 'Gagal memuat bengkel. Periksa koneksi dan coba lagi. Hasil sebelumnya mungkin tidak sesuai area baru.');
+      byId('map-status')?.classList.add('has-error');
       if (!state.markers.size) text('count', 'Data belum tersedia');
       if (retry) retry.hidden = false;
     } finally {
@@ -186,34 +223,154 @@
     // Manual fields are authoritative; update only the preview on commit.
     setPin(state, Number(byId('lat').value), Number(byId('lon').value), true, false);
   }
+  // "Kamu di mana?": search and city shortcuts, plus a retry button only when retrying can work.
+  function askWhere(message, retry = '') {
+    setView('where');
+    const status = byId('location-status'); if (status) status.innerHTML = message; // authored strings only
+    const button = byId('where-retry'); if (button) button.hidden = !retry;
+    text('where-retry-label', retry);
+  }
   function locate() {
     const state = discovery() || picker();
-    const status = state?.kind === 'picker' ? 'geocode-msg' : 'location-status';
+    const picking = state?.kind === 'picker';
+    const status = picking ? 'geocode-msg' : 'location-status';
     if (!state) { text(status, 'Peta belum siap. Coba lagi setelah peta dimuat.'); return; }
-    if (!navigator.geolocation) { text(status, 'Lokasi tidak tersedia di peramban ini. Cari atau geser peta.'); return; }
+    if (!navigator.geolocation) {
+      if (picking) text(status, 'Lokasi tidak tersedia di peramban ini. Cari atau geser peta.');
+      else askWhere('<strong>Lokasi tidak tersedia di peramban ini.</strong> Cari nama kota atau jalan.');
+      return;
+    }
     const attempt = ++state.locationAttempt;
+    const current = () => alive(state) && attempt === state.locationAttempt;
     text(status, 'Mencari lokasi Anda…');
     navigator.geolocation.getCurrentPosition(position => {
-      if (!alive(state) || attempt !== state.locationAttempt) return;
+      if (!current()) return;
       const { latitude: lat, longitude: lon } = position.coords;
-      if (!inIndonesia(lat, lon)) { text(status, 'Lokasi Anda di luar Indonesia. Cari alamat atau pilih titik di peta.'); return; }
-      if (state.kind === 'picker') setPin(state, lat, lon);
-      else {
-        state.origin = [lat, lon];
-        state.widen = true;
-        if (window.L.divIcon) {
-          if (state.me) state.map.removeLayer(state.me);
-          state.me = window.L.marker([lat, lon], { title: 'Lokasi Anda', alt: 'Lokasi Anda', interactive: false, ...marker('user-dot', 18) }).addTo(state.map);
-        }
-        state.map.setView([lat, lon], 13, { animate: !reducedMotion() });
-        schedule(state);
-        state.container.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (!inIndonesia(lat, lon)) {
+        if (picking) text(status, 'Lokasi Anda di luar Indonesia. Cari alamat atau pilih titik di peta.');
+        else askWhere('<strong>Lokasi Anda di luar Indonesia.</strong> Cari nama kota atau jalan.');
+        return;
       }
-      text(status, state.kind === 'picker' ? 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.' : 'Daftar diurutkan dari yang terdekat (jarak garis lurus). Posisi perangkat bisa kurang akurat.');
-    }, error => {
-      if (!alive(state) || attempt !== state.locationAttempt) return;
-      text(status, error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.');
+      if (picking) { setPin(state, lat, lon); text(status, 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.'); return; }
+      showArea(state, [lat, lon], null, 15);
+      addMe(state);
+    }, async error => {
+      if (!current()) return;
+      if (picking) { text(status, error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.'); return; }
+      // Code 1 is "denied"; only the Permissions API knows whether the browser would ask again.
+      let permission;
+      if (error.code === 1) try { permission = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch (_) { /* no Permissions API */ }
+      if (!current()) return;
+      if (error.code !== 1 || permission === 'granted') askWhere('<strong>Lokasi tidak ditemukan.</strong> Cari nama kota atau jalan.', 'Coba cari lokasi lagi');
+      else if (permission === 'prompt') askWhere('<strong>Lokasi tidak bisa dipakai.</strong> Cari nama kota atau jalan.', 'Izinkan lokasi');
+      else askWhere('<strong>Lokasi diblokir di peramban.</strong> Buka pengaturan situs, izinkan Lokasi, lalu muat ulang.');
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+  }
+  // Search as you type, over every published workshop fetched once.
+  // shortcut: filtering in the browser suits hundreds of rows (441, 32 KB gzipped, on 2026-12-25) and the API caps at 1000; search on the server before the data gets near that.
+  let catalogue = null;
+  function loadCatalogue() {
+    catalogue ||= fetch('/api/workshops').then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
+      .catch(error => { catalogue = null; throw error; });
+    return catalogue;
+  }
+  const plain = value => String(value ?? '').toLowerCase().replace(/\b(?:jalan|jl)\b\.?/g, 'jl ').replace(/\s+/g, ' ').trim();
+  function findMatches(rows, query, origin) {
+    const words = plain(query).split(' ');
+    const has = value => { const all = plain(value); return words.every(word => all.includes(word)); };
+    const rank = row => origin ? (hasPoint(row) ? kmBetween(origin, row.lat, row.lon) : Infinity) : has(row.name) ? 0 : 1;
+    return rows.filter(row => has([row.name, row.address, row.district, row.city].join(' '))).sort((a, b) => rank(a) - rank(b));
+  }
+  function highlight(name, query) {
+    const at = name.toLowerCase().indexOf(query.toLowerCase());
+    return at < 0 ? escape(name) : `${escape(name.slice(0, at))}<mark>${escape(name.slice(at, at + query.length))}</mark>${escape(name.slice(at + query.length))}`;
+  }
+  function suggestion(row, query, origin) {
+    const post = distancePost(row, origin);
+    const where = post ? '' : escape([row.address, row.city].filter(Boolean).join(', '));
+    return `<li><a href="${detailPath(row)}" ${boostedLink}>${post}<span class="suggest-name">${highlight(row.name, query)}${where ? `<small>${where}</small>` : ''}</span>${chevron}</a></li>`;
+  }
+  async function suggest() {
+    const input = byId('q'); const box = byId('suggest'); if (!input || !box) return;
+    const query = input.value.trim();
+    const clear = byId('search-clear'); if (clear) clear.hidden = !input.value;
+    if (query.length < 2) { box.hidden = true; box.innerHTML = ''; text('suggest-status', ''); return; }
+    const current = () => input.isConnected && input.value.trim() === query;
+    // The address lookup runs only when pressed: the geocoder allows 10 requests a minute.
+    const place = label => `<button type="button" class="suggest-row" data-action="search-place">${pinIcon}<span>${label}</span>${chevron}</button><p id="suggest-note" class="suggest-note" role="status"></p>`;
+    box.hidden = false;
+    if (!box.innerHTML) box.innerHTML = '<p class="suggest-note">Mencari…</p>';
+    let rows;
+    try { rows = await loadCatalogue(); }
+    catch (_) { if (current()) box.innerHTML = `<p class="suggest-note">Gagal memuat daftar bengkel. Periksa koneksi, lalu ketik lagi.</p>${place('Cari sebagai alamat atau kota')}`; return; }
+    if (!current()) return;
+    const origin = discovery()?.origin;
+    const found = findMatches(rows, query, origin);
+    box.innerHTML = found.length
+      ? `<h2>Bengkel</h2><ul class="suggest-list">${found.slice(0, 8).map(row => suggestion(row, query, origin)).join('')}</ul>${place(`Cari “${escape(query)}” sebagai alamat atau kota`)}`
+      : `<div class="suggest-empty"><h2>Belum tercatat</h2><p>Tidak ada bengkel bernama “${escape(query)}”. Cek ejaannya, atau lihat yang paling dekat.</p><button type="button" class="btn" data-variant="primary" data-action="locate">${locateIcon}Cari di sekitar saya</button></div>${place('Cari sebagai alamat atau kota')}<a class="suggest-row" href="/submit?name=${encodeURIComponent(query)}" ${boostedLink}>${plusIcon}<span>Tambah bengkel ini</span>${chevron}</a>`;
+    window.htmx?.process(box);
+    text('suggest-status', found.length ? `${found.length} bengkel cocok` : 'Belum tercatat');
+  }
+  // Phones search on a screen of its own; nothing behind it may take focus.
+  function setSearching(on) {
+    const root = document.querySelector('.discovery'); if (!root) return;
+    root.classList.toggle('is-searching', on);
+    document.querySelectorAll('.discovery .panel-head, .discovery .panel-body, .discovery .map-panel, .bottom-nav').forEach(element => { element.inert = on; });
+  }
+  function openSearch() {
+    if (phone()) setSearching(true);
+    byId('q')?.focus();
+  }
+  function closeSearch() {
+    const input = byId('q'); if (!input) return;
+    input.value = ''; suggest(); setSearching(false); input.blur?.();
+    byId('discovery-panel')?.focus({ preventScroll: true });
+  }
+  async function searchPlace() {
+    const state = discovery(); const query = byId('q')?.value.trim() || '';
+    if (!state) return;
+    if (query.length < 3) { text('suggest-note', 'Ketik minimal 3 huruf untuk mencari alamat.'); return; }
+    state.geocodeController?.abort();
+    const controller = new AbortController(); state.geocodeController = controller;
+    const current = () => alive(state) && state.geocodeController === controller;
+    text('suggest-note', 'Mencari alamat…');
+    try {
+      const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
+      if (response.status === 429) { if (current()) text('suggest-note', 'Terlalu banyak pencarian alamat. Tunggu sebentar, lalu coba lagi.'); return; }
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const [row] = await response.json();
+      if (!current()) return;
+      if (!row || !inIndonesia(row.lat, row.lon)) { text('suggest-note', 'Alamat tidak ditemukan. Coba nama jalan atau kota yang lebih spesifik.'); return; }
+      closeSearch();
+      showArea(state, [row.lat, row.lon], { label: query, from: query }, 14);
+    } catch (error) {
+      if (current() && error.name !== 'AbortError') text('suggest-note', 'Gagal mencari alamat. Periksa koneksi lalu coba lagi.');
+    }
+  }
+  let hintTimer = 0;
+  let hintInput = null;
+  function stopHints() {
+    clearTimeout(hintTimer);
+    if (hintInput) hintInput.placeholder = HINT_IDLE;
+    hintInput = null;
+  }
+  // Idle field only: not while focused, filled in, or with reduced motion. aria-label stays the name.
+  function startHints() {
+    const input = byId('q');
+    if (!input || input === hintInput) return;
+    stopHints();
+    if (input.value || document.activeElement === input || reducedMotion()) return;
+    hintInput = input;
+    let word = 0, length = 0;
+    const step = () => {
+      if (input !== hintInput || !input.isConnected) return;
+      input.placeholder = HINTS[word].slice(0, ++length);
+      const done = length === HINTS[word].length;
+      if (done) { word = (word + 1) % HINTS.length; length = 0; }
+      hintTimer = setTimeout(step, done ? HINT_PAUSE_MS : HINT_CHAR_MS);
+    };
+    hintTimer = setTimeout(step, HINT_PAUSE_MS);
   }
   async function geocode() {
     const state = picker(); const query = byId('addr')?.value.trim();
@@ -288,13 +445,18 @@
     try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
     const zoomButtons = window.L.control?.zoom;
     const map = window.L.map(container, { zoomControl: !zoomButtons, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
-    // Bottom corner keeps the buttons clear of popups, which open upwards, and within thumb reach.
+    // Bottom corner: within thumb reach and clear of the search field over the map.
     if (zoomButtons) zoomButtons({ position: 'bottomleft', zoomInTitle: 'Perbesar peta', zoomOutTitle: 'Perkecil peta' }).addTo(map);
     const state = { container, map, kind, markers: new Map(), sequence: 0, locationAttempt: 0, disposed: false, selected: container.dataset.selectedWorkshop || null };
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
     tiles.on('tileerror', () => { if (alive(state)) text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.'); });
-    if (kind === 'discovery') { state.layer = markerLayer(map); map.on('moveend', () => schedule(state)); map.on('popupclose', () => { if (!state.redrawing) state.openId = null; }); load(state); }
+    if (kind === 'discovery') {
+      state.layer = markerLayer(map); map.on('moveend', () => { if (!state.resizing) schedule(state); });
+      // Back from a detail page: history restores the panel, so keep measuring from the same point.
+      if (lastArea && document.querySelector('.discovery')?.dataset.view === 'results') { Object.assign(state, lastArea); if (!state.place) addMe(state); }
+      load(state);
+    }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
     else if (kind === 'review') window.L.marker(at, { interactive: false, keyboard: false, ...marker('ban-pin', 40) }).addTo(map);
     const { nearName, nearLat, nearLon } = container.dataset;
@@ -313,10 +475,14 @@
     }
     requestAnimationFrame(() => resize(state));
   }
+  // The driver's starting point stays in this page's memory, never in history HTML or storage.
+  let lastArea = null;
   function destroy(state) {
     if (state.disposed) return;
+    if (state.kind === 'discovery') lastArea = state.origin ? { origin: state.origin, place: state.place, selected: state.selected } : null;
     // Save only data, never Leaflet-managed DOM or JS instance ids in HTMX history.
-    if (state.map.getCenter) { const center = state.map.getCenter(); state.container.dataset.mapView = JSON.stringify([center.lat, center.lng, state.map.getZoom()]); }
+    // Rounded to about 100 m: HTMX keeps this HTML in localStorage.
+    if (state.map.getCenter) { const center = state.map.getCenter(); state.container.dataset.mapView = JSON.stringify([Math.round(center.lat * 1000) / 1000, Math.round(center.lng * 1000) / 1000, state.map.getZoom()]); }
     state.container.dataset.selectedWorkshop = state.selected || '';
     state.disposed = true; state.sequence++; state.locationAttempt++;
     clearTimeout(state.timer); state.controller?.abort(); state.geocodeController?.abort(); state.uploadController?.abort();
@@ -362,8 +528,10 @@
     if (window.L) containers.forEach(mount);
     else if (containers.length) ensureLeaflet().then(() => containers.forEach(mount)).catch(() => {
       text('map-hint', 'Gagal memuat peta. Periksa koneksi lalu coba lagi.'); const retry = byId('retry-map'); if (retry) retry.hidden = false;
+      byId('map-status')?.classList.add('has-error');
       text('pick-note', 'Peta gagal dimuat. Isi koordinat manual atau muat ulang halaman.'); busy(false);
     });
+    startHints();
     const list = byId('data-list');
     if (list && pagination?.list !== list) {
       pagination?.controller?.abort();
@@ -434,13 +602,24 @@
     const open = event.target.closest?.('[data-dialog-open]');
     if (open) { const dialog = byId(open.dataset.dialogOpen); if (dialog) { open.setAttribute('aria-expanded', 'true'); dialog.showModal(); } return; }
     const close = event.target.closest?.('[data-dialog-close]'); if (close) { close.closest('dialog')?.close(); return; }
+    if (event.target.id === 'q' && phone()) setSearching(true);
     // Close before navigation so an outgoing modal never leaves a stale top layer.
     const navigation = event.target.closest?.('dialog a'); if (navigation) navigation.closest('dialog')?.close();
+    // Tapping a row (not its links) chooses that workshop on the map.
+    const row = event.target.closest?.('.result-row');
+    if (row && !event.target.closest('a, button')) { selectWorkshop(row.dataset.workshopId); return; }
     const button = event.target.closest?.('[data-action]'); if (!button) return;
     const action = button.dataset.action;
     if (action === 'retry-map') { init(); refresh(); }
-    else if (action === 'locate') locate();
-    else if (action === 'select-workshop') selectWorkshop(button.dataset.id);
+    else if (action === 'locate') { if (button.closest?.('#suggest')) closeSearch(); locate(); }
+    else if (action === 'search-open') openSearch();
+    else if (action === 'search-close') closeSearch();
+    else if (action === 'search-clear') { const input = byId('q'); if (input) { input.value = ''; suggest(); input.focus(); } }
+    else if (action === 'search-place') searchPlace();
+    else if (action === 'city') {
+      const state = discovery(); const { city, lat, lon } = button.dataset;
+      if (state) showArea(state, [Number(lat), Number(lon)], { label: city, from: 'pusat ' + city }, 12);
+    }
     else if (action === 'geocode') geocode();
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
@@ -455,17 +634,29 @@
     event.preventDefault(); event.stopPropagation(); window.history.back();
   }, true);
   if (navigator.serviceWorker) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-  document.addEventListener('submit', event => { if (event.target.id === 'discovery-search') { event.preventDefault(); refresh(); } });
-  document.addEventListener('input', event => {
-    if (event.target.id === 'q') { const state = discovery(); if (state) schedule(state); }
+  document.addEventListener('submit', event => {
+    if (event.target.id !== 'discovery-search') return;
+    event.preventDefault(); suggest();
+    if (phone()) byId('q')?.blur?.(); // hide the keyboard, keep the results
   });
+  document.addEventListener('input', event => { if (event.target.id === 'q') { stopHints(); if (phone()) setSearching(true); suggest(); } });
+  // Not on focus alone: tabbing past the field must not make the rest of the page inert.
+  document.addEventListener('focusin', event => { if (event.target.id === 'q') stopHints(); });
+  document.addEventListener('focusout', event => { if (event.target.id === 'q') startHints(); });
   document.addEventListener('change', event => {
     if (['lat', 'lon'].includes(event.target.id)) syncPin();
     if (event.target.id === 'photo') uploadPhoto(event.target);
     if (event.target.matches?.('[data-select-all]')) document.querySelectorAll('.q-cb').forEach(box => { box.checked = event.target.checked; });
     if (event.target.matches?.('.q-cb, [data-select-all]')) updateBulkBar();
   });
-  document.addEventListener('keydown', event => { if (event.target.id === 'addr' && event.key === 'Enter') { event.preventDefault(); geocode(); } });
+  document.addEventListener('keydown', event => {
+    if (event.target.id === 'addr' && event.key === 'Enter') { event.preventDefault(); geocode(); }
+    else if (event.key === 'Escape' && (event.target.closest?.('.search-bar') || document.querySelector('.discovery.is-searching'))) {
+      event.preventDefault();
+      const input = byId('q');
+      if (input?.value) { input.value = ''; suggest(); input.focus(); } else closeSearch();
+    }
+  });
   document.addEventListener('htmx:beforeRequest', event => {
     if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
       pagination?.controller?.abort();
@@ -537,7 +728,10 @@
   document.addEventListener('htmx:sendError', () => toast('Koneksi terputus. Periksa koneksi dan coba lagi.', true));
   // A boosted page that answers 4xx/5xx is not swapped in, so say something.
   document.addEventListener('htmx:responseError', event => { if (event.detail.target?.id === 'page-shell') toast('Halaman tidak bisa dimuat. Coba lagi.', true); });
-  window.addEventListener('resize', () => { for (const state of maps.values()) resize(state); });
+  window.addEventListener('resize', () => {
+    if (!phone()) setSearching(false);
+    for (const state of maps.values()) { resize(state); if (state.kind === 'discovery') schedule(state); }
+  });
   function refresh() { const state = discovery(); if (state) load(state); }
   if (window.htmx) {
     // Only authored API form fragments accept 4xx/5xx. Never replace the shell

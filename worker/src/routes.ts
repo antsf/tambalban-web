@@ -156,7 +156,7 @@ app.get("/offline", (c) => c.html(offlinePage()));
 
 app.get("/submit", async (c) => {
   const s = await getSession(c);
-  return c.html(submitPage(s.email, s.admin));
+  return c.html(submitPage(s.email, s.admin, undefined, c.req.query("name")?.slice(0, 100))); // "Tambah bengkel ini" from the map search
 });
 
 app.get("/admin/login", async (c) => {
