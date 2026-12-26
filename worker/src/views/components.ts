@@ -58,3 +58,27 @@ export function backLink(href = "/"): string {
 export function playBadge(): string {
   return `<a class="play-badge" href="${PLAY_URL}" rel="noopener"><img src="/google-play-badge-id.png" width="145" height="56" alt="Dapatkan di Google Play" loading="lazy" /></a>`;
 }
+/** A static file, made once for PLAY_URL: remake it if the address changes. */
+const playQr = (size: number) => `<img class="app-qr" src="/play-qr.svg" width="${size}" height="${size}" alt="Kode QR ke TambalBan di Google Play" loading="lazy" />`;
+const APP_BANNERS = {
+  float: "Cari tambal ban langsung dari HP Android kamu.",
+  thin: "Untuk HP Android",
+  card: "Pindai dengan HP Android, atau buka langsung.",
+};
+/** An invitation to the Android app on the map screen. ui.js says who is invited; CSS picks one of the three. */
+export function appBanner(kind: keyof typeof APP_BANNERS): string {
+  const media = kind === "card" ? playQr(120) : `<img class="app-logo" src="/icon.svg" width="36" height="36" alt="" />`;
+  const text = `<strong>Pakai aplikasinya</strong><span>${APP_BANNERS[kind]}</span>`;
+  const close = `<button type="button" class="app-close" data-action="app-close" aria-label="Tutup info aplikasi">${icon('<path d="M6 6l12 12M18 6 6 18"/>')}</button>`;
+  // The thin bar has the badge beside the text; the floating ones have it underneath.
+  const content = kind === "thin" ? `<p class="app-text">${text}</p>${playBadge()}` : `<div class="app-text">${text}${playBadge()}</div>`;
+  return `<section class="app-banner app-${kind}" aria-label="Aplikasi Android">${media}${content}${close}</section>`;
+}
+/** The footer's code for desktop visitors. */
+export function footerApp(): string {
+  return `<div class="footer-app">${playQr(96)}<div><h2>Simpan TambalBan di HP</h2><p>Pindai kode ini dengan kamera HP Android, atau buka Google Play.</p></div>${playBadge()}</div>`;
+}
+/** A labelled 320×100 place for an ad, rendered only while ADS_ENABLED is "1". */
+export function adSlot(tag: "li" | "div" = "div"): string {
+  return `<${tag} class="ad-slot"><span class="ad-label">Iklan</span><div class="ad-box">Area iklan 320 × 100</div></${tag}>`;
+}

@@ -221,7 +221,8 @@
       text('distance-note', !state.origin ? '' : state.place ? `Garis lurus dari ${state.place.from}` : 'Garis lurus');
       text('map-hint', rows.length ? '' : 'Belum ada bengkel tercatat di area ini. Geser peta atau cari nama kota.');
       const list = byId('results-list');
-      if (list) { list.innerHTML = sorted.map(row => resultRow(row, state.origin)).join(''); window.htmx?.process(list); }
+      const ad = byId('ad-row')?.innerHTML ?? ''; // only there while ads are on
+      if (list) { list.innerHTML = sorted.map((row, index) => resultRow(row, state.origin) + (index === 2 ? ad : '')).join(''); window.htmx?.process(list); }
       markSelected(state, state.selected);
     } catch (error) {
       if (!alive(state) || sequence !== state.sequence || error.name === 'AbortError') return;
@@ -321,6 +322,7 @@
     if (listArea && list.dataset.near !== undefined && rows.length) {
       const sorted = rows.map(row => [kmBetween(listArea.at, Number(row.dataset.lat), Number(row.dataset.lon)), row]).sort((a, b) => a[0] - b[0]);
       for (const [km, row] of sorted) { row.querySelector('.patok').innerHTML = postInner(km); row.parentElement.append(row); }
+      placeAd(list);
       const far = reach(sorted[sorted.length - 1][0]); const from = listArea.from ? ` dari ${listArea.from}` : '';
       summary = list.dataset.more === undefined ? `${rows.length} bengkel dalam ${far}${from}, dari yang terdekat.` : `${rows.length} bengkel terdekat${from}, sampai ${far}.`;
     }
@@ -328,28 +330,36 @@
     const nearMe = byId('near-me'); if (nearMe) nearMe.hidden = !listArea?.from;
     const filters = root.querySelector('.daftar-filters'); if (filters) filters.hidden = !rows.length && !pressed().length;
   }
+  // Re-ordering the rows leaves the ad behind: it belongs after the sixth.
+  function placeAd(list) {
+    const ad = list.querySelector('.ad-slot');
+    if (ad) list.querySelectorAll('li[data-lat]')[5]?.after(ad);
+  }
   // For the history snapshot, which goes to localStorage: the server's order and wording, nothing measured here.
   function unmeasureList() {
     const list = byId('daftar')?.querySelector('.daftar-list');
     if (!list) return;
     for (const row of serverOrder.get(list) || []) row.parentElement.append(row);
+    placeAd(list);
     text('daftar-summary', list.dataset.summary);
   }
-  // "+ Tambah" steps aside while the list's own row asks the same; a stuck search field gets its line.
+  // "+ Tambah" steps aside for the list's own row asking the same, and never covers an ad; a stuck search field gets its line.
   function watchList() {
     listObserver?.disconnect(); listObserver = null;
     const root = byId('daftar'); const fab = root?.querySelector('.fab');
     if (!fab) return;
     fab.hidden = false;
     if (typeof IntersectionObserver === 'undefined') return;
-    const end = root.querySelector('.daftar-end'); const search = byId('daftar-search');
+    const end = root.querySelector('.daftar-end'); const ad = root.querySelector('.ad-slot'); const search = byId('daftar-search');
+    const inTheWay = new Set();
     listObserver = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        if (entry.target === end) fab.hidden = entry.isIntersecting;
-        else search?.classList.toggle('is-stuck', !entry.isIntersecting);
+        if (entry.target !== end && entry.target !== ad) { search?.classList.toggle('is-stuck', !entry.isIntersecting); continue; }
+        if (entry.isIntersecting) inTheWay.add(entry.target); else inTheWay.delete(entry.target);
+        fab.hidden = inTheWay.size > 0;
       }
     }, { rootMargin: '0px 0px -72px 0px' }); // the phone tabs cover the bottom
-    for (const target of [root.querySelector('.daftar-mark'), end]) if (target) listObserver.observe(target);
+    for (const target of [root.querySelector('.daftar-mark'), end, ad]) if (target) listObserver.observe(target);
   }
   // Typing, filters and location replace only the rows: the address and history stay as they were.
   async function refreshList() {
@@ -893,7 +903,25 @@
     params.delete('offset');
     return params.toString();
   }
+  // Phones are invited to the app only on Android and outside the installed web app; a closed banner
+  // stays closed for 30 days. CSS picks the banner that fits the width.
+  const APP_CLOSED = 'tambalban-app-closed';
+  function initAppBanners() {
+    const root = document.documentElement;
+    if (root.dataset.appBanner) return; // once a page load: a close stays closed even if it can't be stored
+    const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    root.dataset.phoneApp = !installed && /Android/i.test(navigator.userAgent) ? 'yes' : 'no';
+    let closed = 0;
+    try { closed = Number(window.localStorage.getItem(APP_CLOSED)) || 0; } catch (_) { /* storage blocked: show it */ }
+    root.dataset.appBanner = Date.now() - closed < 30 * 864e5 ? 'closed' : 'open';
+  }
+  function closeAppBanner() {
+    document.documentElement.dataset.appBanner = 'closed';
+    try { window.localStorage.setItem(APP_CLOSED, String(Date.now())); } catch (_) { /* not remembered */ }
+    byId('main')?.focus({ preventScroll: true }); // the button that had focus is gone
+  }
   function init(options = {}) {
+    initAppBanners();
     window.basecoat?.initAll(options);
     for (const [form, controller] of uploads) if (!form.isConnected) { controller.abort(); uploads.delete(form); }
     restoreSubmissionDraft();
@@ -985,7 +1013,7 @@
     // Close before navigation so an outgoing modal never leaves a stale top layer.
     const navigation = event.target.closest?.('dialog a'); if (navigation) navigation.closest('dialog')?.close();
     const link = event.target.closest?.('a[href^="/workshops/"]');
-    if (link) fromList = link.closest('#results-list, .daftar-rows')?.querySelectorAll('li').length || 0;
+    if (link) fromList = link.closest('#results-list, .daftar-rows')?.querySelectorAll('li:not(.ad-slot)').length || 0;
     const chip = event.target.closest?.('[data-filter]');
     if (chip) { event.preventDefault(); chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true')); refreshList(); return; }
     // Tapping a row (not its links) chooses that workshop on the map.
@@ -1020,6 +1048,7 @@
       else showStep(1);
     }
     else if (action === 'copy-address') copyAddress(button.dataset.address);
+    else if (action === 'app-close') closeAppBanner();
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }

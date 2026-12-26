@@ -23,6 +23,7 @@ permission denied** where it applies. They are listed per flow only when they di
    (yellow) and **Detail**; the other rows have **Rute**. Tapping a row or a marker selects it. Panning
    or zooming the map loads the new area.
 4. Markers have no numbers: a number counts a cluster. The selected marker is larger and ringed.
+5. The Android app is offered, never forced (design-system.md): × puts the offer away for 30 days.
 
 ### Search
 
@@ -47,7 +48,9 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 - Typing filters by every word over name, address and area; **Cari "…" sebagai alamat atau kota**
   measures from that place instead. Nothing found: **Belum tercatat** and **Tambah bengkel** with the
   name filled in.
-- **+ Tambah** floats above the tabs and steps aside while the list's own *Tambah bengkel* is visible.
+- **+ Tambah** floats above the tabs and steps aside while the list's own *Tambah bengkel* is visible,
+  or an ad.
+- With ads on, one sits after the sixth row, also once the rows are sorted by distance.
 
 ## 2. View a workshop (F3)
 

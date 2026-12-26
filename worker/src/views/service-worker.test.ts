@@ -64,6 +64,7 @@ describe("service worker", () => {
     expect((await sw.run("fetch", { url: "/ui.js" })).response.url).toContain("/ui.js");
     sw.fetch.mockRejectedValue(new Error("offline"));
     expect((await sw.run("fetch", { url: "/ui.js" })).response).toBe("copy of /ui.js");
+    expect((await sw.run("fetch", { url: "/play-qr.svg" })).handled).toBe(true);
   });
   it("names the cache after the commit and drops only its own older ones", async () => {
     const sw = worker("def5678");

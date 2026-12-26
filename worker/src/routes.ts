@@ -99,9 +99,11 @@ async function getSession(c: Context<{ Bindings: Env }>): Promise<SessionState> 
   return { email: user?.email ?? null, admin };
 }
 
+const adsOn = (env: Env) => env.ADS_ENABLED === "1";
+
 app.get("/", async (c) => {
   const s = await getSession(c);
-  return c.html(homePage({ email: s.email, admin: s.admin }));
+  return c.html(homePage({ email: s.email, admin: s.admin }, adsOn(c.env)));
 });
 
 app.get("/workshops/:id", async (c) => {
@@ -110,7 +112,7 @@ app.get("/workshops/:id", async (c) => {
   if (!id) return c.html(workshopDetailPage(null, s));
   try {
     const w = await d1.fetchWorkshopByIdD1(c.env, id);
-    return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s));
+    return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s, adsOn(c.env)));
   } catch {
     return c.html(workshopDetailPage(null, s), 502);
   }
@@ -165,7 +167,7 @@ app.get("/daftar", async (c) => {
   const s = await getSession(c);
   const list = listQuery(c);
   const result = await loadList(c.env, list);
-  return c.html(daftarPage(list, result, { email: s.email, admin: s.admin }), result === "failed" ? 502 : 200);
+  return c.html(daftarPage(list, result, { email: s.email, admin: s.admin }, adsOn(c.env)), result === "failed" ? 502 : 200);
 });
 
 // The rows alone, for ui.js: typing, filters and location neither reload /daftar nor change its address.
@@ -173,7 +175,7 @@ app.get("/daftar/hasil", async (c) => {
   const list = listQuery(c);
   const result = await loadList(c.env, list);
   c.header("Cache-Control", "no-store"); // the address carries the rounded position
-  return c.html(daftarResults(list, result), result === "failed" ? 502 : 200);
+  return c.html(daftarResults(list, result, adsOn(c.env)), result === "failed" ? 502 : 200);
 });
 
 app.get("/profil", async (c) => {

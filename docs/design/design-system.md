@@ -122,7 +122,10 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Bottom nav | Exists | current (`aria-current`) | Peta, Daftar, Profil. Below 960 px; current tab has a yellow pill behind its icon |
 | Back button | Exists | | Icon only below 960 px (named *Kembali*); goes back in history when the previous page is ours |
 | Action bar | Exists | | Below 960 px the page's actions stay at the bottom of the screen |
-| Google Play badge | Exists | | Google's official file, never redrawn or recolored; desktop header and Profil |
+| Google Play badge | Exists | | Google's official file, never redrawn or recolored; desktop header and footer, app invitation, Profil |
+| App invitation | Exists (map screen) | floating (phone, at first), thin bar (phone, with results), card with QR (desktop) | At most one at a time. × closes all of them for 30 days (`localStorage`). Phones: Android only, never in the installed web app. A link, never a redirect |
+| App QR code | Exists | desktop card, footer | `public/play-qr.svg`, made once for `PLAY_URL`; remake it if the address changes |
+| Ad slot | Exists (off) | list row, workshop page, desktop results | Always labelled *Iklan*, 320×100 reserved, clear of *Telepon* and *Rute*. Nothing renders unless `ADS_ENABLED` is `"1"`. Never on the phone map, *Tambah*, sign-in or Profil |
 | Page heading | Exists | | |
 | Card | Exists | | Border, no shadow |
 | Filter chip | Exists (Daftar) | off, on (`aria-pressed`: 2 px ink on tint) | Toggle buttons, not checkboxes. *Bisa ditelepon*, *Ada jam buka* |
@@ -163,6 +166,9 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 - From 960 px: a 400 px column (heading, button, search, results) beside the map. Once results show,
   the button is outlined: the selected row's *Rute* is the yellow one.
 - Without location the panel asks *Kamu di mana?* with city shortcuts (flows.md §1).
+- App invitation: below 960 px it floats over the bottom of the map, above the map's credit, and
+  shrinks, then hides, when the map is short (small phone, large text). With results the thin ink bar
+  above the map replaces it. From 960 px it is a card in the map's bottom right corner.
 
 ### Workshop page (`/workshops/:id`)
 

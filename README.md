@@ -47,6 +47,8 @@ Fill in `worker/.dev.vars` for local dev (secrets, gitignored — generate from 
 - `ADMIN_PASSWORD` — whatever you want to log into `/admin` with.
 - `ADMIN_SESSION_SECRET` — random 32+ char string, e.g. `openssl rand -hex 32`.
 - `NOMINATIM_USER_AGENT` (optional) — identifies this app to OSM geocoding.
+- `ADS_ENABLED` (optional, set in `worker/wrangler.jsonc`) — `"1"` shows the labelled ad places. No ad
+  network is wired up: that also needs its script, a CSP change and a privacy page.
 
 Run the schema migration once, in the Supabase SQL editor (same project as the app):
 

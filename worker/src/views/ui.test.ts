@@ -7,6 +7,7 @@ import { layout, field, checkbox, errorToast } from "./layout";
 import { daftarPage, daftarResults, homePage, loginPage, offlinePage, profilPage, registerPage, submitPage, workshopDetailPage } from "./pages";
 import { adminQueuePage, adminAllDataPage, adminEditPage, missingFields, relativeTime, storedPhoto } from "./admin";
 import type { ReviewItem } from "../lib/moderation";
+import { PLAY_URL } from "../lib/site";
 
 const submission: ReviewItem = {
   id: "22222222-2222-4222-8222-000000000001", name: "Tambal Ban Jaya", lat: -6.25, lon: 106.79,
@@ -233,7 +234,7 @@ describe("shared Basecoat rendering", () => {
 // A deliberately small DOM/Leaflet boundary fake exercises the actual client script.
 // Browser focus, CSS, native dialog and real Leaflet are verified separately in Edge.
 // TODO: replace permissive VM-only fake shapes with typed DOM/Leaflet interfaces.
-function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = {}) {
+function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean; installed?: boolean; storage?: unknown; observer?: unknown } = {}) {
   const listeners = new Map<string, Array<(event: any) => void>>();
   const nodes = new Map<string, any>();
   const windowListeners = new Map<string, Array<(event: any) => void>>();
@@ -267,7 +268,7 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
   };
   const fetch = (url: string, opts: any) => new Promise<any>((resolve, reject) => state.requests.push({ url, opts, resolve, reject }));
   const window: any = { L, document, basecoat: { initAll(opts: any) { state.basecoat.push(opts); } },
-    matchMedia: (query: string) => ({ matches: query.includes('reduced-motion') ? opts.reducedMotion ?? true : true }), location: { search: '', pathname: '/', href: 'http://localhost/' },
+    matchMedia: (query: string) => ({ matches: query.includes('reduced-motion') ? opts.reducedMotion ?? true : query.includes('display-mode') ? opts.installed ?? false : true }), localStorage: opts.storage, location: { search: '', pathname: '/', href: 'http://localhost/' },
     addEventListener(name: string, cb: any) { windowListeners.set(name, [...(windowListeners.get(name) || []), cb]); },
     history: { state: null as any, backs: 0, pushState(next: unknown) { this.state = next; }, replaceState(next: unknown) { this.state = next; }, back() { this.backs++; } },
     setTimeout, clearTimeout, requestAnimationFrame: (fn: any) => { fn(); return 1; }, cancelAnimationFrame() {},
@@ -278,6 +279,7 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
     FormData: class { constructor(private form: any = { values: {} }) {} append(name: string, value: unknown) { this.form.values[name] = value; } [Symbol.iterator]() { return Object.entries(this.form.values)[Symbol.iterator](); } },
     setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: window.requestAnimationFrame,
     ResizeObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: opts.observer,
   });
   const popstate = (state: unknown) => {
     let stopped = false;
@@ -445,6 +447,17 @@ describe("swap/history/Leaflet lifecycle", () => {
     expect(html).toContain('href="https://www.google.com/maps/dir/?api=1&destination=-6,106"');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('javascript:');
+    h.window.TambalBanUI.dispose();
+  });
+  it("puts the ad the server sent after the third result", async () => {
+    const h = clientHarness();
+    const container = h.node('map'); container.dataset.map = 'discovery'; h.maps.push(container);
+    h.nodes.set('ad-row', Object.assign(h.node('ad-row'), { innerHTML: '<li class="ad-slot">Iklan</li>' }));
+    h.window.TambalBanUI.init();
+    h.state.requests[0].resolve({ ok: true, json: async () => [1, 2, 3, 4].map(id => ({ id: `w${id}`, name: `Ban ${id}`, lat: -6, lon: 106 })) });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const items = h.nodes.get('results-list').innerHTML.match(/<li [^>]*>/g) as string[];
+    expect(items.map(item => item.includes('ad-slot'))).toEqual([false, false, false, true, false]);
     h.window.TambalBanUI.dispose();
   });
 });
@@ -765,7 +778,8 @@ describe("Kembali on a workshop page", () => {
       link.closest = (selector: string) => selector === "[data-from-list]" && page.dataset.fromList ? page : null;
       page.querySelector = (selector: string) => selector === ".page-back" ? link : selector === ".page-back span" ? label : null;
       const tapped = (match: string, element: unknown) => ({ elt: { closest: (selector: string) => selector === match ? element : null } });
-      if (fromList) h.event("click", tapped('a[href^="/workshops/"]', { closest: () => ({ querySelectorAll: () => [1, 2, 3] }) }));
+      // Three rows and an ad: only the rows count.
+      if (fromList) h.event("click", tapped('a[href^="/workshops/"]', { closest: () => ({ querySelectorAll: (selector: string) => selector === "li:not(.ad-slot)" ? [1, 2, 3] : [1, 2, 3, 4] }) }));
       h.forms.set(".detail-page[data-lat]", page);
       h.window.TambalBanUI.init();
       expect(label.textContent).toBe(fromList ? "Kembali ke 3 bengkel" : "");
@@ -803,7 +817,8 @@ describe("copying the address", () => {
 describe("list screen script", () => {
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   const CITY = { action: "city", city: "Surabaya", lat: "-7.2575", lon: "112.7521" };
-  function listScreen(permission = "granted", restored = false, slowGps = false) {
+  const TWO_ROWS = [["far", "-6.2466"], ["near", "-6.2452"]];
+  function listScreen(permission = "granted", restored = false, slowGps = false, places = TWO_ROWS, ad: any = null) {
     const asked: number[] = [];
     const answers: Array<() => void> = [];
     const h = clientHarness({ navigator: {
@@ -822,12 +837,17 @@ describe("list screen script", () => {
     const list = h.node("list"); list.dataset = { near: "", summary: "2 bengkel cocok." };
     const parent = { append: (row: any) => { dom.splice(dom.indexOf(row), 1); dom.push(row); } };
     const posts: any[] = [];
-    const rows = ([["far", "-6.2466"], ["near", "-6.2452"]] as const).map(([id, lat]) => {
+    const after = (row: any, moved: any) => { dom.splice(dom.indexOf(moved), 1); dom.splice(dom.indexOf(row) + 1, 0, moved); };
+    const rows = places.map(([id, lat]) => {
       const post = h.node(`patok-${id}`); post.replaceChildren = function () { this.innerHTML = ""; }; posts.push(post);
-      return Object.assign(h.node(id), { dataset: { lat, lon: "106.7993214" }, querySelector: () => post, parentElement: parent });
+      const row: any = Object.assign(h.node(id), { dataset: { lat, lon: "106.7993214" }, querySelector: () => post, parentElement: parent });
+      row.after = (moved: any) => after(row, moved);
+      return row;
     });
     dom.push(...rows);
-    list.querySelectorAll = () => [...dom];
+    if (ad) dom.splice(6, 0, ad);
+    list.querySelectorAll = () => dom.filter(item => item !== ad);
+    list.querySelector = (selector: string) => selector === ".ad-slot" ? ad : null;
     const filters = h.node("filters");
     let answered = restored;
     root.querySelector = (selector: string) => selector === ".daftar-list" && answered ? list : selector === ".daftar-filters" ? filters : null;
@@ -865,6 +885,31 @@ describe("list screen script", () => {
     expect(shown()).toEqual(["near", "far"]);
     expect(summary()).toBe("2 bengkel dalam 300 m, dari yang terdekat.");
     expect(posts[1].innerHTML).toBe("<b>90</b><small>m</small>");
+  });
+  it("keeps the ad after the sixth row once the list is sorted by distance, and back again", async () => {
+    // Seven rows as the server sends them, farthest first.
+    const places = [7, 6, 5, 4, 3, 2, 1].map(step => [`r${step}`, String(-6.2443871 - step / 1000)]);
+    const { h, answer, shown } = listScreen("granted", false, false, places, { id: "ad" });
+    await tick(); await answer();
+    expect(shown()).toEqual(["r1", "r2", "r3", "r4", "r5", "r6", "ad", "r7"]);
+    h.event("htmx:beforeHistorySave", {});
+    expect(shown()).toEqual(["r7", "r6", "r5", "r4", "r3", "r2", "ad", "r1"]);
+    h.window.TambalBanUI.dispose();
+  });
+  it("keeps + Tambah off the ad and off the list's own Tambah row", async () => {
+    let report: (entries: Array<{ target: unknown; isIntersecting: boolean }>) => void = () => {};
+    const h = clientHarness({ observer: class { constructor(callback: typeof report) { report = callback; } observe() {} disconnect() {} } });
+    for (const id of ["daftar-q", "daftar-summary"]) h.nodes.set(id, h.node(id));
+    const root = h.node("daftar"); const fab = h.node("fab"); const end = h.node("end"); const ad = h.node("ad");
+    root.querySelector = (selector: string) => ({ ".fab": fab, ".daftar-end": end, ".ad-slot": ad } as Record<string, unknown>)[selector] ?? null;
+    h.nodes.set("daftar", root);
+    h.window.TambalBanUI.init();
+    const seen = (target: unknown, isIntersecting: boolean) => { report([{ target, isIntersecting }]); return fab.hidden; };
+    expect(seen(ad, true)).toBe(true);
+    expect(seen(end, true)).toBe(true);
+    expect(seen(ad, false)).toBe(true); // the row is still there
+    expect(seen(end, false)).toBe(false);
+    h.window.TambalBanUI.dispose();
   });
   it.each(["a city", "typing"])("ignores a position that arrives after %s", async (intent) => {
     const { h, answers, tap, type } = listScreen("granted", false, true);
@@ -1165,5 +1210,93 @@ describe("add a workshop", () => {
     h.event("htmx:beforeRequest", { elt: form }, { preventDefault() { prevented = true; } });
     expect(prevented).toBe(true);
     expect(flow.dataset.step).toBe("1");
+  });
+});
+
+describe("app invitation", () => {
+  const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const DAY = 864e5;
+  const stored = (value?: number) => {
+    const items = new Map<string, string>(value === undefined ? [] : [["tambalban-app-closed", String(value)]]);
+    return { items, getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, v: string) => { items.set(key, v); } };
+  };
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  function start(opts: Parameters<typeof clientHarness>[0] = {}) {
+    const h = clientHarness(opts);
+    h.window.TambalBanUI.init();
+    const flags = () => ({ ...(h.window.document.documentElement.dataset as Record<string, string>) });
+    const close = () => h.event("click", { elt: { closest: (selector: string) => selector === "[data-action]" ? { dataset: { action: "app-close" }, closest: () => null } : null } });
+    return { h, flags, close };
+  }
+
+  it.each([
+    ["an Android phone", ANDROID, false, "yes"],
+    ["an iPhone", IPHONE, false, "no"],
+    ["the installed web app", ANDROID, true, "no"],
+  ])("invites %s: %s", (_name, userAgent, installed, expected) => {
+    expect(start({ navigator: { userAgent }, installed }).flags().phoneApp).toBe(expected);
+  });
+  it.each([
+    ["never closed", stored(), "open"],
+    ["closed 29 days ago", stored(Date.now() - 29 * DAY), "closed"],
+    ["closed 31 days ago", stored(Date.now() - 31 * DAY), "open"],
+    ["storage blocked", blocked, "open"],
+  ])("shows the banners when %s", (_name, storage, expected) => {
+    expect(start({ storage }).flags().appBanner).toBe(expected);
+  });
+  it("remembers a closed banner, and still closes when storage is blocked", () => {
+    const storage = stored();
+    const open = start({ storage });
+    open.close();
+    expect(open.flags().appBanner).toBe("closed");
+    expect(Date.now() - Number(storage.items.get("tambalban-app-closed"))).toBeLessThan(5000);
+    const private_ = start({ storage: blocked });
+    private_.close();
+    expect(private_.flags().appBanner).toBe("closed");
+  });
+
+  it("offers the app on the map screen with two phone banners and a desktop card, and by QR in the footer", () => {
+    const html = homePage();
+    for (const kind of ["app-float", "app-thin", "app-card"]) {
+      // A named section: an <aside> here would be a complementary landmark inside the map's own (axe).
+      const banner = new RegExp(`<section class="app-banner ${kind}" aria-label="Aplikasi Android"[\\s\\S]*?</section>`).exec(html)?.[0] ?? "";
+      expect(banner, kind).toContain(`href="${PLAY_URL}"`);
+      expect(banner, kind).toContain('data-action="app-close"');
+    }
+    expect(html).toContain('class="footer-app"');
+    // Banners belong to the map screen; other public pages only have the footer code, admin screens neither.
+    expect(loginPage()).not.toContain("app-banner");
+    expect(loginPage()).toContain('src="/play-qr.svg"');
+    expect(adminQueuePage([submission], {}, NOW)).not.toContain("/play-qr.svg");
+  });
+  it("labels the QR file with the listing the badge opens, so a new address means a new code", () => {
+    // What the code itself holds was checked once with a barcode reader.
+    // @ts-expect-error import.meta.url exists in Vitest's Node ESM runtime, not the Worker type library.
+    expect(readFileSync(new URL("../../public/play-qr.svg", import.meta.url), "utf8")).toContain(`<title>${PLAY_URL}</title>`);
+  });
+});
+
+describe("ad slots", () => {
+  const session = { email: null, admin: false };
+  const base = { ...submission, verified: true, image_url: null };
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ ...base, name: `Bengkel ${i + 1}` }));
+
+  it("are nowhere while the setting is off", () => {
+    for (const html of [homePage(), daftarPage({}, { rows: rows(8), more: false }, session), workshopDetailPage(base)]) {
+      expect(html).not.toContain("ad-slot");
+      expect(html).not.toContain("Iklan");
+    }
+  });
+  it("sits after the sixth row of the list, and not in a shorter one", () => {
+    const items = daftarResults({}, { rows: rows(8), more: false }, true).match(/<li[^>]*>/g)!;
+    expect(items.map((item) => item.includes("ad-slot"))).toEqual([false, false, false, false, false, false, true, false, false]);
+    expect(daftarResults({}, { rows: rows(5), more: false }, true)).not.toContain("ad-slot");
+  });
+  it("sits under a workshop's details, and waits on the map screen for the results", () => {
+    const detail = workshopDetailPage(base, session, true);
+    expect(detail.indexOf("ad-slot")).toBeGreaterThan(detail.indexOf("detail-missing"));
+    expect(detail).toContain('<span class="ad-label">Iklan</span>');
+    expect(homePage(session, true)).toContain('<template id="ad-row"><li class="ad-slot"');
   });
 });
