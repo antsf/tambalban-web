@@ -185,7 +185,8 @@ POST /api/auth/register
 
 **Response:** **HTML fragment** (HTMX `#toast` target), not JSON.
 - Success: 200, sets `tb_access_token` cookie (a D1 session token, not a JWT), `HX-Redirect: /submit` (`/profil` when `next` is `"/profil"`).
-- Failure: 400, HTML error toast (e.g. `"Format email tidak valid"` or `"Email sudah terdaftar"`).
+- Failure: 400, HTML error toast (e.g. `"Format email tidak valid"` or `"Email sudah terdaftar"`); 429 after
+  5 tries in a minute from one address.
 
 **Side effects:** Creates a row in D1's `users` table.
 
@@ -201,7 +202,8 @@ Public. Logs in an existing contributor.
 
 **Response:** HTML fragment.
 - Success: 200, sets `tb_access_token` cookie, `HX-Redirect: /submit` (`/profil` when `next` is `"/profil"`).
-- Failure: 400, HTML error toast (`"Email/password salah"` or the Zod message).
+- Failure: 400, HTML error toast (`"Email/password salah"` or the Zod message); 429 after 5 tries in a
+  minute from one address, before any password is checked.
 
 **Side effects:** None beyond the cookie.
 

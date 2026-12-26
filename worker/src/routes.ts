@@ -421,9 +421,11 @@ app.get("/api/geocode/reverse", async (c) => {
  * @body { email, password } - loginSchema
  * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit, or /profil when the body says `next: "/profil"`
  * @returns 400 - HTML error toast - validation failure or email already registered
+ * @returns 429 - HTML error toast - more than 5 tries in a minute from one address
  * @sideeffect Inserts a row into D1 `users` (shared with the Android app)
  */
 app.post("/api/auth/register", async (c) => {
+  if (!rateLimit(`reg:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak percobaan. Coba lagi sebentar."), 429);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -452,9 +454,12 @@ app.post("/api/auth/register", async (c) => {
  * @body { email, password } - loginSchema
  * @returns 200 - HTML toast; sets tb_access_token cookie + HX-Redirect: /submit, or /profil when the body says `next: "/profil"`
  * @returns 400 - HTML error toast - bad credentials or validation failure
+ * @returns 429 - HTML error toast - more than 5 tries in a minute from one address
  * @sideeffect None beyond the cookie (may lazily backfill password_hash for a migrated user)
  */
 app.post("/api/auth/login", async (c) => {
+  // The same limit as the Android API, before any password is checked (here or at Supabase).
+  if (!rateLimit(`login:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak percobaan. Coba lagi sebentar."), 429);
   let body: unknown;
   try {
     body = await c.req.json();

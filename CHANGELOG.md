@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- Web sign-in and registration allow 5 tries a minute from one address, as the Android API does.
 - Address searches and pin lookups take turns through one Durable Object, 1.1 s apart for the whole
   app (Nominatim's limit), and searches are kept at the edge for a day.
 - A new workshop sent without a city or province gets them from its pin on the server.

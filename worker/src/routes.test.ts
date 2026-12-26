@@ -745,11 +745,26 @@ describe("installable web routes", () => {
     expect((await app.request("/api/geocode/reverse?lat=-6.912&lon=107.612", { headers }, env)).status).toBe(502);
     upstream.mockRestore();
   });
+  it.each(["/api/auth/login", "/api/auth/register"])("allows 5 tries a minute from one address on %s, then says to wait", async (path) => {
+    // Login: a wrong password. Register: an email that is taken. Both answer 400 after reading the account.
+    vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...FAKE_USER, password_hash: "hashed:rahasia123" } as never);
+    const from = (address: string) => app.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": address },
+      body: JSON.stringify({ email: FAKE_USER.email, password: "salah-sandi-1" }),
+    }, env);
+    const answers = [];
+    for (let i = 0; i < 6; i++) answers.push(await from("192.0.2.50"));
+    expect(answers.map((res) => res.status)).toEqual([400, 400, 400, 400, 400, 429]);
+    expect(await answers[5]!.text()).toContain("Terlalu banyak percobaan");
+    expect(d1.findUserByEmail).toHaveBeenCalledTimes(5); // the sixth never reaches the accounts
+    expect((await from("192.0.2.51")).status).toBe(400);
+  });
+
   it("redirects after sign-in to Profil or the add form, never to a client-chosen address", async () => {
     vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...FAKE_USER, password_hash: "hashed:rahasia123" } as never);
     vi.mocked(d1.createSession).mockResolvedValue({ token: "t", expiresAt: "2099-01-01T00:00:00.000Z" });
     const login = async (next?: string) => (await app.request("/api/auth/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.77" }, // its own tries
       body: JSON.stringify({ email: FAKE_USER.email, password: "rahasia123", next }),
     }, env)).headers.get("HX-Redirect");
     expect(await login("/profil")).toBe("/profil");
