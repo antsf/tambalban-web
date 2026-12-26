@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { app } from "./routes";
 import * as d1 from "./lib/d1";
 import * as r2 from "./lib/r2";
@@ -105,6 +105,9 @@ async function adminCookie(): Promise<string> {
   const cookie = await setSessionCookie(env.ADMIN_SESSION_SECRET, false);
   return cookie.split(";")[0];
 }
+
+/** A Nominatim gate whose queue is too long. */
+const busyGate = { idFromName: () => "gate", get: () => ({ fetch: async () => new Response(null, { status: 429 }) }) } as unknown as DurableObjectNamespace;
 
 function validSubmissionBody() {
   return {
@@ -349,6 +352,45 @@ describe("public workshop API", () => {
 });
 
 describe("submissions", () => {
+  // An empty city or province is looked up from the pin: no test here may reach the real Nominatim.
+  let upstream: MockInstance<typeof fetch>;
+  beforeEach(() => {
+    upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ address: { city: "Bandung", suburb: "Coblong", state: "Jawa Barat" } }));
+  });
+  afterEach(() => upstream.mockRestore());
+
+  const send = (body: object, address: string, withEnv: Env = env) => app.request("/api/submissions", {
+    method: "POST", headers: { Cookie: loggedInCookie(), "Content-Type": "application/json", "CF-Connecting-IP": address }, body: JSON.stringify(body),
+  }, withEnv);
+  const saved = () => vi.mocked(d1.insertWorkshopD1).mock.lastCall![2];
+
+  it("looks up the area of the pin when the form arrives without it", async () => {
+    vi.mocked(d1.insertWorkshopD1).mockResolvedValue({} as never);
+    expect((await send({ name: "Tanpa Kota", lat: -6.912345, lon: 107.612345, city: "", province: "" }, "198.51.100.1")).status).toBe(200);
+    expect([saved().city, saved().district, saved().province]).toEqual(["Bandung", "Coblong", "Jawa Barat"]);
+    const asked = new URL(String(upstream.mock.calls[0]![0]));
+    expect([asked.pathname, asked.searchParams.get("lat"), asked.searchParams.get("lon")]).toEqual(["/reverse", "-6.912", "107.612"]);
+  });
+
+  it("keeps what the form sent, and asks nothing when city and province are there", async () => {
+    vi.mocked(d1.insertWorkshopD1).mockResolvedValue({} as never);
+    await send({ ...validSubmissionBody(), province: "DKI Jakarta" }, "198.51.100.2");
+    expect(upstream).not.toHaveBeenCalled();
+    await send(validSubmissionBody(), "198.51.100.3"); // no province
+    expect([saved().city, saved().province]).toEqual(["Jakarta", "Jawa Barat"]);
+  });
+
+  it.each([
+    ["Nominatim is down", () => upstream.mockRejectedValue(new Error("offline")), env],
+    ["Nominatim refuses", () => upstream.mockImplementation(async () => new Response(null, { status: 429 })), env],
+    ["the queue for Nominatim is full", () => {}, { ...env, NOMINATIM_GATE: busyGate }],
+  ])("still saves the entry, without an area, when %s", async (_, arrange, withEnv) => {
+    arrange();
+    vi.mocked(d1.insertWorkshopD1).mockResolvedValue({} as never);
+    expect((await send({ name: "Tanpa Kota", lat: -6.2, lon: 106.8 }, `198.51.100.${_.length}`, withEnv as Env)).status).toBe(200);
+    expect([saved().city, saved().province]).toEqual([undefined, undefined]);
+  });
+
   it("rejects unauthenticated submissions", async () => {
     const res = await app.request(
       "/api/submissions",
@@ -672,6 +714,19 @@ describe("installable web routes", () => {
     const failed = await app.request("/profil", { headers: { Cookie: loggedInCookie() } }, env);
     expect(failed.status).toBe(200);
     expect(await failed.text()).toContain("Kiriman belum bisa dimuat");
+  });
+  it.each(["/api/geocode?q=jalan+sudirman", "/api/geocode/reverse?lat=-6.912&lon=107.612"])("answers 429 without asking Nominatim when its queue is full (%s)", async (path) => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("must not be called"));
+    const res = await app.request(path, { headers: { Cookie: loggedInCookie(), "CF-Connecting-IP": "198.51.100.99" } }, { ...env, NOMINATIM_GATE: busyGate });
+    expect(res.status).toBe(429);
+    expect(upstream).not.toHaveBeenCalled();
+    upstream.mockRestore();
+  });
+  it("keeps an address search at the edge, as a pin lookup is", async () => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
+    await app.request("/api/geocode?q=jalan+melati", { headers: { "CF-Connecting-IP": "198.51.100.98" } }, env);
+    expect((upstream.mock.calls[0]![1] as { cf?: unknown }).cf).toEqual({ cacheEverything: true, cacheTtlByStatus: { "200-299": 86400, "300-599": 0 } });
+    upstream.mockRestore();
   });
   it("reverse geocodes a pin only for a contributor, rounded to about 100 m", async () => {
     const upstream = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ address: { road: "Jalan Contoh", city: "Bandung", state: "Jawa Barat" } }));

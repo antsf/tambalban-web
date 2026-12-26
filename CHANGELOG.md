@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- Address searches and pin lookups take turns through one Durable Object, 1.1 s apart for the whole
+  app (Nominatim's limit), and searches are kept at the edge for a day.
+- A new workshop sent without a city or province gets them from its pin on the server.
+  `worker/scripts/backfill-area.mjs` writes the SQL that does the same for older entries.
 - Password fields have an eye button inside the field instead of the *Tampilkan password* text button:
   *Masuk*, *Daftar*, the new-password page and the admin sign-in.
 - Searching an address while adding a workshop moves the pin but no longer fills in *Alamat*.
@@ -79,6 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are labelled in Indonesian, and the list comes before the map in reading order.
 
 ### Fixed
+- Adding a workshop, an address search refused as too many said to check the connection.
 - After changing a password, *Masuk* showed the confirmation as a red error with its HTML tags as text.
 - A half-filled add form was lost when going Back in the browser.
 - At large text sizes the map credit covered the zoom buttons, and a focused field could hide behind

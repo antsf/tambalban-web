@@ -89,7 +89,7 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 5. Submit → row with `verified = 0` (`status = pending` once F8 is built), `source = user`, then
    `/profil`: *"Terima kasih. Admin akan memeriksa sebelum tampil di peta."* The new entry is under
    *Kiriman saya* as *Sedang ditinjau*; later *Sudah tayang*, or *Tidak tayang* if an admin
-   unpublishes it.
+   unpublishes it. A city or province still empty on submit is looked up from the pin by the server.
 
 What is typed is kept in memory while you move around the site and go Back; leaving the site or
 logging out clears it.

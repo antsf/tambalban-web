@@ -588,6 +588,8 @@
     const controller = new AbortController(); addSearch = controller;
     try {
       const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
+      // 429 can now mean other visitors are ahead in the queue: the connection is fine.
+      if (response.status === 429) { if (current()) text('geocode-msg', 'Terlalu banyak pencarian alamat. Tunggu sebentar, lalu coba lagi.'); return; }
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const rows = await response.json();
       if (!current()) return;

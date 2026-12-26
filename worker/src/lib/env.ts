@@ -8,6 +8,8 @@ export interface Env {
   GMAIL_USER?: string;
   GMAIL_APP_PASSWORD?: string;
   NOMINATIM_USER_AGENT?: string;
+  /** The Durable Object that spaces every Nominatim request (lib/nominatim.ts). */
+  NOMINATIM_GATE?: DurableObjectNamespace;
   /** "1" shows the labelled ad slots. Off otherwise: no ad script and no CSP change come with it. */
   ADS_ENABLED?: string;
   /** D1 migration — see specs/d1-migration-plan.md. Live for admin routes + public map/search (Phase 4c); auth/submit still on Supabase. */

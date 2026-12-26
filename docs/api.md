@@ -103,6 +103,8 @@ Public, rate-limited. Proxies OpenStreetMap Nominatim so the browser never calls
 enforced here, not on the client).
 
 **Rate limit:** 10 requests / 60 seconds / IP. Exceeding it returns 429 before any upstream call.
+Every Nominatim request also waits for a turn, 1.1 s apart for the whole app (ADR 0004); a queue over
+4 seconds returns 429. A successful answer is kept at the edge for a day.
 
 **Query Parameters:**
 | Parameter | Type | Required | Description |
@@ -125,7 +127,7 @@ GET /api/geocode?q=Jalan+Sudirman+Jakarta
 | Status | Reason |
 |--------|--------|
 | 400 | `{ "error": "Parameter tidak valid" }` — `q` missing or under 3 chars |
-| 429 | `{ "error": "Terlalu banyak permintaan" }` — rate limit exceeded |
+| 429 | `{ "error": "Terlalu banyak permintaan" }` — rate limit exceeded, or Nominatim's queue is full |
 | 502 | `{ "error": "Gagal geocode" }` — Nominatim unreachable or errored |
 
 **Side effects:** None.
@@ -151,8 +153,8 @@ through Nominatim, which fills the new entry's city, district and province.
 |--------|--------|
 | 400 | Missing or outside Indonesia |
 | 401 | No contributor session |
-| 429 | Rate limit exceeded |
-| 502 | Nominatim unreachable or errored; the form still sends, without city and province |
+| 429 | Rate limit exceeded, or Nominatim's queue is full (ADR 0004) |
+| 502 | Nominatim unreachable or errored; the server tries once more on submit |
 
 **Side effects:** None. The browser may keep the answer for an hour (`private`); the Worker keeps a
 successful Nominatim answer at the edge for a day, and never an error.
@@ -320,6 +322,9 @@ with `source='user'`, `verified=false` — **invisible to the public** until an 
 | `image_url` | string | optional, must be an http(s) URL |
 | `phone_is_whatsapp` | boolean, or `"true"` / `"false"` | optional; when true, `phone` is also saved as `whatsapp` |
 | `motorcycle_tyres`, `car_tyres`, `truck_tyres`, `tubeless_repair`, `vulcanizer`, `balancing`, `spooring`, `roadside_service` | boolean | optional, default `false` |
+
+An empty `city` or `province` is looked up from the pin (rounded to 3 decimals) before saving, along
+with an empty `district`; if that fails, the entry is saved without them.
 
 `website` and `image_url` are rejected if they aren't plain `http://`/`https://` URLs (e.g. a
 `javascript:` URI is rejected at this validation step, before it ever reaches the database).
