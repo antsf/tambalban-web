@@ -10,7 +10,8 @@
  *   node scripts/backfill-area.mjs out.sql --local                # reads the local database
  *   npx wrangler d1 execute tambalban-db --remote --file=out.sql  # applies it, after reading it
  *
- * NOMINATIM_USER_AGENT overrides the User-Agent sent.
+ * It runs outside the app's queue (ADR 0004), so run it while the site is quiet, with
+ * NOMINATIM_USER_AGENT set to what production sends.
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -69,7 +70,7 @@ async function main() {
   if (!out || out.startsWith('--')) throw new Error('Usage: node scripts/backfill-area.mjs out.sql [--local ...]');
   const rows = readRows(rest.includes('--local') ? rest : ['--remote', ...rest]);
   console.log(`${rows.length} rows without a city or province`);
-  const result = await collect(rows, { agent: process.env.NOMINATIM_USER_AGENT || 'geocode-backfill/1.0', log: console.log });
+  const result = await collect(rows, { agent: process.env.NOMINATIM_USER_AGENT || 'tambalban-web-backfill/1.0', log: console.log });
   writeFileSync(out, result.statements.join('\n') + '\n');
   console.log(`${result.statements.length} updates written to ${out}; ${result.asked} points asked, ${result.failed} failed${result.refused ? '; Nominatim refused, stopped early' : ''}`);
 }

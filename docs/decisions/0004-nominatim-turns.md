@@ -17,6 +17,10 @@ Every Nominatim request (address search, pin lookup, the lookup on submit) first
 Durable Object, `NominatimGate`, which hands turns out 1.1 s apart. A queue longer than the caller can
 wait answers 429, or on submit leaves the area empty. Answers are also kept at the edge for a day.
 
+One exception: the one-time `worker/scripts/backfill-area.mjs` runs outside the Worker, so it takes no
+turn and only keeps its own 1.1 s gap. With the site in use, the two together can pass one a second:
+run it while the site is quiet, with `NOMINATIM_USER_AGENT` set.
+
 ## Consequences
 
 The limit holds however many visitors there are; under load some lookups wait a few seconds or are

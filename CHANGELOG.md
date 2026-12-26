@@ -83,6 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are labelled in Indonesian, and the list comes before the map in reading order.
 
 ### Fixed
+- Adding a workshop, an address search refused as too many said to check the connection.
 - After changing a password, *Masuk* showed the confirmation as a red error with its HTML tags as text.
 - A half-filled add form was lost when going Back in the browser.
 - At large text sizes the map credit covered the zoom buttons, and a focused field could hide behind

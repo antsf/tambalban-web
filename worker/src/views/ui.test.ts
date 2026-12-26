@@ -1102,6 +1102,15 @@ describe("add a workshop", () => {
     expect(screen.note("geocode-msg")).not.toMatch(/^Mencari/);
   });
 
+  it("says to wait, not to check the connection, when address lookups are refused as too many", async () => {
+    const screen = addScreen();
+    screen.h.nodes.get("addr").value = "Jalan Dago";
+    screen.tap("geocode");
+    screen.h.state.requests.at(-1).resolve({ ok: false, status: 429 });
+    await tick();
+    expect(screen.note("geocode-msg")).toBe("Terlalu banyak pencarian alamat. Tunggu sebentar, lalu coba lagi.");
+  });
+
   it.each(Object.keys(MOVED_ON))("drops an address that arrives after %s", async (intent) => {
     const screen = addScreen();
     screen.move(17);
