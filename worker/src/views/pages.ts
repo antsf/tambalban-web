@@ -184,7 +184,7 @@ export function workshopDetailPage(
 }
 
 /** `next` is only ever "/profil": the routes accept nothing else. */
-export function loginPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil"): string {
+export function loginPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil", canReset = false): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="auth-page">
@@ -198,10 +198,44 @@ export function loginPage(error?: string, session: { email: string | null; admin
         ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
         ${button("Masuk", { type: "submit", className: "full-width" })}
       </form>
+      ${canReset ? `<p class="mt-4 text-center text-sm"><a href="/lupa-password" class="font-medium text-brand-primary underline">Lupa password?</a></p>` : ""}
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Belum punya akun?
         <a href="/register${next ? `?next=${next}` : ""}" class="font-medium text-brand-primary underline">Daftar</a></p>
     </div>`;
   return layout({ title: "Masuk", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
+}
+
+export function forgotPasswordPage(session: { email: string | null; admin: boolean }): string {
+  const body = `
+    <div class="auth-page">
+      ${backLink()}
+      ${pageHeading("Lupa password", "Kami kirim link untuk membuat password baru ke email kamu.")}
+      <form hx-post="/api/auth/forgot" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
+        ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
+        ${button("Kirim link", { type: "submit", className: "full-width" })}
+      </form>
+      <p class="mt-4 text-center text-sm"><a href="/login" class="font-medium text-brand-primary underline">Kembali ke Masuk</a></p>
+    </div>`;
+  return layout({ title: "Lupa password", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
+}
+
+/** `token` is null when the link is old, changed or used. */
+export function resetPasswordPage(token: string | null, session: { email: string | null; admin: boolean }): string {
+  const form = token
+    ? `<form hx-post="/api/auth/reset" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
+        ${field("password", "Password baru (min. 8 karakter)", "", { type: "password", required: true, autocomplete: "new-password" })}
+        <button type="button" class="btn" data-variant="ghost" data-action="toggle-password" aria-controls="password" aria-pressed="false">Tampilkan password</button>
+        <input type="hidden" name="token" value="${esc(token)}" />
+        ${button("Simpan password", { type: "submit", className: "full-width" })}
+      </form>`
+    : `<p class="text-center">Link ini sudah tidak berlaku. <a href="/lupa-password" class="font-medium text-brand-primary underline">Minta link baru</a></p>`;
+  const body = `
+    <div class="auth-page">
+      ${backLink()}
+      ${pageHeading("Password baru", "Berlaku di web dan aplikasi Android.")}
+      ${form}
+    </div>`;
+  return layout({ title: "Password baru", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
 
 export function registerPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil"): string {

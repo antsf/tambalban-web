@@ -110,6 +110,15 @@ export async function setPasswordHash(env: Env, userId: string, passwordHash: st
   await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(passwordHash, userId).run();
 }
 
+export async function findPasswordHash(env: Env, userId: string): Promise<{ password_hash: string | null } | null> {
+  return (await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(userId).first<{ password_hash: string | null }>()) ?? null;
+}
+
+/** Signs the account out everywhere, after its password changed. */
+export async function deleteUserSessions(env: Env, userId: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
+}
+
 export async function findUserById(env: Env, id: string): Promise<UserRow | null> {
   const row = await env.DB.prepare(`SELECT ${USER_PUBLIC_SELECT} FROM users WHERE id = ?`).bind(id).first<UserRow>();
   return row ?? null;

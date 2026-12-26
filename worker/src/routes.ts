@@ -9,6 +9,7 @@ import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
+import { readResetToken, sendResetMail } from "./lib/password-reset";
 import { areaFrom } from "./lib/area";
 import { securityHeaders } from "./lib/security";
 import {
@@ -29,6 +30,8 @@ import {
   workshopDetailPage,
   loginPage,
   registerPage,
+  forgotPasswordPage,
+  resetPasswordPage,
   submitPage,
   daftarPage,
   daftarResults,
@@ -125,8 +128,21 @@ const asNext = (next: unknown) => (next === "/profil" ? "/profil" : undefined);
 app.get("/login", async (c) => {
   const s = await getSession(c);
   if (s.email) return c.redirect(returnTo(c.req.query("next")));
-  const flash = c.req.query("registered") === "1" ? successToast("Akun dibuat. Cek email untuk konfirmasi, lalu masuk.") : "";
-  return c.html(loginPage(flash, { email: null, admin: s.admin }, asNext(c.req.query("next"))));
+  const flash = c.req.query("registered") === "1" ? successToast("Akun dibuat. Cek email untuk konfirmasi, lalu masuk.")
+    : c.req.query("reset") === "1" ? successToast("Password diganti. Masuk dengan password barumu.") : "";
+  return c.html(loginPage(flash, { email: null, admin: s.admin }, asNext(c.req.query("next")), Boolean(c.env.RESEND_API_KEY)));
+});
+
+app.get("/lupa-password", async (c) => {
+  if (!c.env.RESEND_API_KEY) return c.notFound();
+  const s = await getSession(c);
+  return c.html(forgotPasswordPage({ email: s.email, admin: s.admin }));
+});
+
+app.get("/reset-password", async (c) => {
+  const s = await getSession(c);
+  const token = c.req.query("token") ?? "";
+  return c.html(resetPasswordPage((await readResetToken(c.env, token)) ? token : null, { email: s.email, admin: s.admin }));
 });
 
 app.get("/register", async (c) => {
@@ -476,6 +492,53 @@ app.post("/api/auth/login", async (c) => {
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
   c.header("HX-Redirect", returnTo((body as { next?: unknown }).next));
   return c.html(successToast("Masuk berhasil."));
+});
+
+/**
+ * POST /api/auth/forgot
+ *
+ * Public, 5/min per IP. Mails a password-reset link. The answer is the same, and comes as fast,
+ * whether or not the address has an account; one mail a minute per address.
+ *
+ * @body { email }
+ * @returns 200 - HTML toast
+ * @returns 404 - mail is not set up (no RESEND_API_KEY)
+ * @sideeffect Sends one mail through Resend when the account exists
+ */
+app.post("/api/auth/forgot", async (c) => {
+  if (!c.env.RESEND_API_KEY) return c.notFound();
+  if (!rateLimit(`forgot:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak percobaan. Coba lagi sebentar."), 429);
+  const body = await c.req.json().catch(() => null);
+  const parsed = loginSchema.pick({ email: true }).safeParse(body);
+  if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Email tidak valid"), 400);
+  const { email } = parsed.data;
+  if (rateLimit(`forgot-mail:${email.toLowerCase()}`, 1)) {
+    c.executionCtx.waitUntil(sendResetMail(c.env, email).catch((e) => console.error("reset mail failed", e)));
+  }
+  return c.html(successToast("Kalau email itu terdaftar, link untuk membuat password baru sudah kami kirim. Cek juga folder spam."));
+});
+
+/**
+ * POST /api/auth/reset
+ *
+ * Public, 10/min per IP. Sets a new password with the link's token and ends every session.
+ *
+ * @body { token, password }
+ * @returns 200 - HTML toast + HX-Redirect: /login?reset=1
+ * @returns 400 - HTML error toast - short password, or a link that is old, changed or used
+ * @sideeffect UPDATEs `users.password_hash`, DELETEs the account's `sessions`
+ */
+app.post("/api/auth/reset", async (c) => {
+  if (!rateLimit(`reset:${clientIp(c.req.raw)}`, 10)) return c.html(errorToast("Terlalu banyak percobaan. Coba lagi sebentar."), 429);
+  const body = (await c.req.json().catch(() => null)) as { token?: unknown; password?: unknown } | null;
+  const password = loginSchema.shape.password.safeParse(body?.password);
+  if (!password.success) return c.html(errorToast(password.error.issues[0]?.message ?? "Password tidak valid"), 400);
+  const userId = typeof body?.token === "string" ? await readResetToken(c.env, body.token) : null;
+  if (!userId) return c.html(errorToast("Link sudah tidak berlaku. Minta link baru."), 400);
+  await d1.setPasswordHash(c.env, userId, await d1.hashPassword(password.data));
+  await d1.deleteUserSessions(c.env, userId);
+  c.header("HX-Redirect", "/login?reset=1");
+  return c.html(successToast("Password diganti."));
 });
 
 /**

@@ -72,7 +72,8 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 
 ## 3. Add a workshop (F4)
 
-1. `/submit`. Not logged in → login, then back to the form with nothing lost.
+1. `/submit`. Not logged in → login, then back to the form with nothing lost. A forgotten password:
+   **Lupa password?** on *Masuk* mails a one-use link (30 minutes) to set a new one.
 2. Step 1, the pin: move the map until the pin is on the workshop (drag, tap, **Pakai lokasi saya**,
    or an address search, which needs no dragging). A position counts only at street zoom. A location
    or address that answers after the next action (map, search, **Lanjut**, **Kirim**) is ignored.
