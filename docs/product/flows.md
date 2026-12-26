@@ -77,8 +77,9 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 2. Step 1, the pin: move the map until the pin is on the workshop (drag, tap, **Pakai lokasi saya**,
    or an address search, which needs no dragging). A position counts only at street zoom. A location
    or address that answers after the next action (map, search, **Lanjut**, **Kirim**) is ignored.
-3. If a published workshop is within 100 m of the pin, it is named with its distance: **Ya, sama**
-   opens its page (reporting a change is F5), **Bukan, lanjut** continues. It is checked again on
+3. If published workshops are within 100 m of the pin, up to three are named with their distance,
+   nearest first: **Ya, sama** on the one meant opens its page (reporting a change is F5), **Bukan,
+   lanjut** answers all those shown and continues. It is checked again on
    **Lanjut** (and when the browser's Forward returns to step 2), so it cannot be skipped by being
    fast. A check that failed is asked again, not read as "none".
 4. Step 2, the details: photo first (*Foto dari seberang jalan supaya mudah dikenali*), then name,
