@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *Batalkan terbit* (hides a workshop from the web and the Android app without deleting it).
 
 ### Changed
+- Password fields have an eye button inside the field instead of the *Tampilkan password* text button:
+  *Masuk*, *Daftar*, the new-password page and the admin sign-in.
 - Searching an address while adding a workshop moves the pin but no longer fills in *Alamat*.
 - New workshop page: the photo on top with the map below, or the map on top; *Telepon* and *Rute*
   stick to the bottom (*Rute* in yellow when there is no number); only filled details, with *Salin
@@ -77,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   are labelled in Indonesian, and the list comes before the map in reading order.
 
 ### Fixed
+- After changing a password, *Masuk* showed the confirmation as a red error with its HTML tags as text.
 - A half-filled add form was lost when going Back in the browser.
 - At large text sizes the map credit covered the zoom buttons, and a focused field could hide behind
   the bottom bar.

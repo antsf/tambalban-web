@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
 import { runInNewContext } from "node:vm";
 import { layout, field, checkbox, errorToast } from "./layout";
-import { daftarPage, daftarResults, homePage, loginPage, offlinePage, profilPage, registerPage, submitPage, workshopDetailPage } from "./pages";
+import { adminLoginPage, daftarPage, daftarResults, homePage, loginPage, offlinePage, profilPage, registerPage, resetPasswordPage, submitPage, workshopDetailPage } from "./pages";
 import { adminQueuePage, adminAllDataPage, adminEditPage, missingFields, relativeTime, storedPhoto } from "./admin";
 import type { ReviewItem } from "../lib/moderation";
 import { PLAY_URL } from "../lib/site";
@@ -1298,5 +1298,32 @@ describe("ad slots", () => {
     expect(detail.indexOf("ad-slot")).toBeGreaterThan(detail.indexOf("detail-missing"));
     expect(detail).toContain('<span class="ad-label">Iklan</span>');
     expect(homePage(session, true)).toContain('<template id="ad-row"><li class="ad-slot"');
+  });
+});
+
+describe("password fields", () => {
+  it("each have an eye button with a spoken name and no text", () => {
+    const session = { email: null, admin: false };
+    for (const html of [loginPage(), registerPage(), resetPasswordPage("token", session), adminLoginPage()]) {
+      const eyes = [...html.matchAll(/<button type="button" class="reveal" data-action="toggle-password" aria-controls="password" aria-pressed="false" aria-label="Tampilkan password">(.*?)<\/button>/gs)];
+      expect(eyes).toHaveLength(html.match(/type="password"/g)!.length);
+      expect(eyes[0]![1]!.match(/<svg /g)).toHaveLength(2); // eye and crossed eye
+      expect(eyes[0]![1]!.replace(/<[^>]+>/g, "").trim()).toBe("");
+    }
+  });
+
+  it("are shown and hidden by the eye, which keeps its icons", () => {
+    const h = clientHarness();
+    h.window.TambalBanUI.init();
+    const input = h.node("password");
+    input.type = "password";
+    h.nodes.set("password", input);
+    const attrs: Record<string, string> = { "aria-controls": "password" };
+    const button = { dataset: { action: "toggle-password" }, textContent: "icons", getAttribute: (name: string) => attrs[name], setAttribute: (name: string, value: string) => { attrs[name] = value; } };
+    const press = () => h.event("click", { elt: { closest: (selector: string) => (selector === "[data-action]" ? button : null) } });
+    press();
+    expect([input.type, attrs["aria-pressed"], button.textContent]).toEqual(["text", "true", "icons"]);
+    press();
+    expect([input.type, attrs["aria-pressed"], button.textContent]).toEqual(["password", "false", "icons"]);
   });
 });
