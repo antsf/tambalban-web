@@ -12,7 +12,7 @@ import { rateLimit, clientIp } from "./lib/rate-limit";
 import { areaFrom } from "./lib/area";
 import { securityHeaders } from "./lib/security";
 import {
-  submissionSchema,
+  webSubmissionSchema,
   loginSchema,
   geocodeSchema,
   pointSchema,
@@ -392,7 +392,8 @@ app.get("/api/geocode/reverse", async (c) => {
     lon: parsed.data.lon.toFixed(3),
   }).toString();
   try {
-    const res = await fetch(url, { headers: nominatimHeaders(c.env), cf: { cacheTtl: 86400, cacheEverything: true } });
+    // cacheTtlByStatus, not cacheTtl: an error (429, 5xx) must not be served from the cache for a day.
+    const res = await fetch(url, { headers: nominatimHeaders(c.env), cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 86400, "300-599": 0 } } });
     if (!res.ok) return c.json({ error: "Gagal mencari wilayah" }, 502);
     const data = (await res.json()) as { address?: Record<string, string> };
     c.header("Cache-Control", "private, max-age=3600");
@@ -556,7 +557,7 @@ app.post("/api/upload", async (c) => {
  * accepted from the client — D1 has no RLS trigger equivalent, so the Worker does this
  * directly instead of relying on a DB-side trigger like the old Postgres schema did.
  *
- * @body submissionSchema - name, lat/lon (Indonesia bounds), optional fields, 8 service booleans
+ * @body webSubmissionSchema - name, lat/lon (Indonesia bounds), optional fields, 8 service booleans, phone_is_whatsapp
  * @returns 200 - HTML toast; HX-Redirect: /profil?submitted=1
  * @returns 400 - HTML error toast - malformed JSON or Zod validation failure
  * @returns 401 - HTML error toast - no contributor session
@@ -578,13 +579,13 @@ app.post("/api/submissions", async (c) => {
   }
   const hp = body && typeof body === "object" ? (body as Record<string, unknown>).hp_company : "";
   if (typeof hp === "string" && hp.trim().length > 0) return c.html(errorToast("Permintaan tidak valid"), 400);
-  const parsed = submissionSchema.safeParse(body);
+  const parsed = webSubmissionSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Input tidak valid"), 400);
 
-  // "Nomor ini juga WhatsApp" on the web form; API clients keep sending `whatsapp` themselves.
-  const whatsapp = (body as Record<string, unknown>).phone_is_whatsapp ? parsed.data.phone : parsed.data.whatsapp;
+  // Ticked: the phone is the WhatsApp number. Otherwise `whatsapp` stays as sent.
+  const { phone_is_whatsapp, ...data } = parsed.data;
   try {
-    await d1.insertWorkshopD1(c.env, user.id, { ...parsed.data, whatsapp });
+    await d1.insertWorkshopD1(c.env, user.id, { ...data, whatsapp: phone_is_whatsapp ? data.phone : data.whatsapp });
   } catch {
     return c.html(errorToast("Gagal menyimpan kiriman. Coba lagi nanti."), 502);
   }

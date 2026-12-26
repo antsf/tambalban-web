@@ -573,12 +573,9 @@
   async function geocode() {
     const query = byId('addr')?.value.trim();
     if (!adding()) return;
+    const current = newLookup('Mencari alamat…');
     if (!query || query.length < 3) { text('geocode-msg', 'Masukkan minimal 3 karakter alamat atau nama kota.'); return; }
-    addSearch?.abort();
     const controller = new AbortController(); addSearch = controller;
-    const attempt = ++addAttempt;
-    const current = () => adding() && addSearch === controller && attempt === addAttempt;
-    text('geocode-msg', 'Mencari alamat…');
     try {
       const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
       if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -602,7 +599,7 @@
   const samePoint = point => byId('lat')?.value === point[0].toFixed(6) && byId('lon')?.value === point[1].toFixed(6);
   const roughly = point => point.map(part => part.toFixed(3)); // about 100 m: all that leaves before submitting (spec 7)
   const dropMap = () => Array.from(maps.values()).find(state => state.kind === 'drop');
-  let addAttempt = 0; // a newer search, position or drag wins over one still loading
+  let addAttempt = 0; // whatever the contributor does next wins over a lookup still loading
   let addSearch = null;
   let addTimer = 0;
   let addLook = null; // the duplicate check for the current pin
@@ -622,6 +619,19 @@
     clearTimeout(addTimer);
     if (point) addTimer = setTimeout(() => look(point), 400);
   }
+  // The contributor moved on: an address or position still loading must not move the pin, nor say it is looking.
+  function dropLookups() {
+    addAttempt++; addSearch?.abort(); addSearch = null;
+    if (byId('geocode-msg')?.textContent.startsWith('Mencari ')) text('geocode-msg', '');
+  }
+  // Starts a lookup; the returned check turns false once the contributor has moved on.
+  function newLookup(message) {
+    dropLookups();
+    const flow = adding(); const attempt = addAttempt;
+    text('geocode-msg', message);
+    return () => flow.isConnected && attempt === addAttempt;
+  }
+  const mapKey = event => { if (/^(Arrow|[-+=_]$)/.test(event.key)) dropLookups(); }; // Leaflet's pan and zoom keys
   // Also works without a map (it failed to load): the fields are what gets sent.
   function goToPoint(point) {
     choosePoint(point);
@@ -633,10 +643,11 @@
       const [lat, lon] = roughly(point).map(Number);
       const box = new URLSearchParams({ minLat: (lat - 0.002).toFixed(3), maxLat: (lat + 0.002).toFixed(3), minLng: (lon - 0.002).toFixed(3), maxLng: (lon + 0.002).toFixed(3) });
       const found = fetch('/api/workshops?' + box, { signal: window.AbortSignal?.timeout?.(5000) })
-        .then(response => response.ok ? response.json() : [])
+        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
         .then(rows => rows.map(row => ({ ...row, metres: kmBetween(point, row.lat, row.lon) * 1000 }))
           .filter(row => row.metres <= 100).sort((a, b) => a.metres - b.metres)[0] || null)
-        .catch(() => null); // the admin review still warns about a duplicate
+        // A failed check is not "no duplicate": forget it, so Lanjut asks again (the admin review warns too).
+        .catch(() => { if (addLook?.found === found) addLook = null; return null; });
       addLook = { key, found };
     }
     return addLook.found;
@@ -674,10 +685,8 @@
     } catch (_) { /* the chip keeps the coordinates, and an admin can fill the area */ }
   }
   function locateForAdd() {
+    const current = newLookup('Mencari lokasi kamu…');
     if (!navigator.geolocation) { text('geocode-msg', 'Lokasi tidak tersedia di peramban ini. Cari alamat atau geser peta.'); return; }
-    const flow = adding(); const attempt = ++addAttempt;
-    const current = () => flow.isConnected && attempt === addAttempt;
-    text('geocode-msg', 'Mencari lokasi kamu…');
     navigator.geolocation.getCurrentPosition(position => {
       if (!current()) return;
       const { latitude: lat, longitude: lon } = position.coords;
@@ -691,6 +700,7 @@
   // The phone shows one step at a time; from 960px both are on screen.
   function showStep(step) {
     const flow = adding(); if (!flow) return;
+    if (step === 2) dropLookups(); // the pin is settled, also when Forward brings you here
     flow.dataset.step = String(step);
     text('add-count', step + ' dari 2');
     text('add-title', step === 2 ? 'Data bengkel' : 'Tambah bengkel');
@@ -701,6 +711,7 @@
   async function stepNext(button) {
     const point = addPoint();
     if (!point) { text('pick-note', 'Perbesar peta, cari alamat, atau pakai lokasi saya dulu.'); return; }
+    dropLookups(); // this pin is the one meant
     if (addShown) { addDismissed = addShown; showDuplicate(null); } // "Bukan, lanjut"
     else {
       button.disabled = true;
@@ -712,6 +723,13 @@
     if (!phone()) { byId('name')?.focus(); return; }
     showStep(2);
     window.history.pushState({ tambahStep: 2 }, '');
+    describePoint(point);
+  }
+  // Forward brings step 2 back without pressing Lanjut: do here what Lanjut does.
+  async function resumeStep(point) {
+    const near = await nearbyWorkshop(point);
+    if (!samePoint(point) || adding()?.dataset.step !== '2') return;
+    if (near && near.id !== addDismissed) { showDuplicate(near); window.history.back(); return; }
     describePoint(point);
   }
   const uploads = new Map();
@@ -788,7 +806,10 @@
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
     else if (kind === 'drop') {
       map.on('click', event => map.setView(event.latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion() }));
-      map.on('dragstart', () => { addAttempt++; });
+      // Tap, drag, pinch, wheel, zoom button or key: all newer than a lookup still loading. Listened on
+      // the element, because Leaflet's own events also fire when a script moves the map.
+      for (const type of ['pointerdown', 'click', 'wheel']) container.addEventListener(type, dropLookups, { capture: true, passive: true });
+      container.addEventListener('keydown', mapKey, true);
       map.on('moveend', () => {
         if (state.resizing) return;
         const near = map.getZoom() >= PIN_ZOOM; const centre = map.getCenter();
@@ -852,6 +873,10 @@
     const form = document.querySelector(SUBMISSION);
     if (!form || form.dataset.draftRestored) return;
     form.dataset.draftRestored = 'true'; // once, when the form first appears
+    // A new form knows nothing of the last one's lookups, duplicate check or "Bukan, lanjut".
+    dropLookups(); addLook = null; addShown = null; addDismissed = null;
+    // A reload at step 2 keeps that history state on a page that starts at step 1: Back would do nothing.
+    if (window.history.state?.tambahStep === 2) window.history.replaceState(null, '');
     // "Tambah bengkel ini" from the map search starts afresh: an older draft must not replace its name.
     if (!submissionDraft || (new URLSearchParams(window.location.search).has('name') && window.location.search !== draftSearch)) return;
     for (const field of form.elements) {
@@ -1044,9 +1069,11 @@
     }
   });
   document.addEventListener('htmx:beforeRequest', event => {
-    if (event.detail.elt?.matches?.(SUBMISSION) && !addPoint()) {
-      event.preventDefault(); toast('Pilih titik bengkel di peta dulu.', true); if (phone()) showStep(1);
-      return;
+    if (event.detail.elt?.matches?.(SUBMISSION)) {
+      if (!addPoint()) { event.preventDefault(); toast('Pilih titik bengkel di peta dulu.', true); if (phone()) showStep(1); return; }
+      // Sending now would save the workshop without the photo.
+      if (uploads.has(event.detail.elt)) { event.preventDefault(); toast('Foto masih diunggah. Tunggu sebentar, lalu kirim lagi.', true); return; }
+      dropLookups(); // sent with this pin: it stays, also if the server says no
     }
     if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
       pagination?.controller?.abort();
@@ -1126,6 +1153,7 @@
     const step = event.state?.tambahStep === 2 && addPoint() ? 2 : 1;
     if (String(step) === flow.dataset.step) return;
     event.stopImmediatePropagation(); showStep(step);
+    if (step === 2) resumeStep(addPoint());
   }, true);
   document.addEventListener('htmx:sendError', () => toast('Koneksi terputus. Periksa koneksi dan coba lagi.', true));
   // A boosted page that answers 4xx/5xx is not swapped in, so say something.

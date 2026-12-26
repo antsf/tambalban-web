@@ -240,7 +240,8 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
   const state = { created: 0, removed: 0, resized: 0, basecoat: [] as unknown[], requests: [] as any[], move: () => {}, center: [] as number[], zoom: 13 };
   const node = (id: string): any => ({ id, dataset: {} as Record<string, string>, isConnected: true, children: [], value: '', textContent: '', hidden: false,
     classList: ((names: Set<string>) => ({ toggle(name: string, on?: boolean) { if (on ?? !names.has(name)) names.add(name); else names.delete(name); }, add(name: string) { names.add(name); }, remove(name: string) { names.delete(name); }, contains(name: string) { return names.has(name); } }))(new Set()), setAttribute() {}, removeAttribute() {}, replaceChildren() { this.children = []; },
-    querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}, removeEventListener() {},
+    querySelectorAll() { return []; }, querySelector() { return null; }, removeEventListener() {},
+    listeners: {} as Record<string, Array<(event: any) => void>>, addEventListener(name: string, cb: any) { (this.listeners[name] ||= []).push(cb); },
     contains(other: any) { return other === this; }, append() {}, matches() { return false; }, getBoundingClientRect() { return { width: 800, height: 500 }; },
   });
   ['count', 'map-hint', 'results-list', 'q', 'location-status', 'map-status', 'retry-map', 'suggest', 'suggest-note', 'suggest-status', 'search-clear', 'where-retry', 'where-retry-label', 'distance-note'].forEach(id => nodes.set(id, node(id)));
@@ -264,11 +265,11 @@ function clientHarness(opts: { navigator?: unknown; reducedMotion?: boolean } = 
     layerGroup() { return { addTo() { return this; }, clearLayers() {} }; },
     marker() { return { addTo() { return this; }, bindPopup() { return this; }, on() { return this; } }; },
   };
-  const fetch = (url: string, opts: any) => new Promise<any>(resolve => state.requests.push({ url, opts, resolve }));
+  const fetch = (url: string, opts: any) => new Promise<any>((resolve, reject) => state.requests.push({ url, opts, resolve, reject }));
   const window: any = { L, document, basecoat: { initAll(opts: any) { state.basecoat.push(opts); } },
     matchMedia: (query: string) => ({ matches: query.includes('reduced-motion') ? opts.reducedMotion ?? true : true }), location: { search: '', pathname: '/', href: 'http://localhost/' },
     addEventListener(name: string, cb: any) { windowListeners.set(name, [...(windowListeners.get(name) || []), cb]); },
-    history: { state: null as any, pushState(next: unknown) { this.state = next; } },
+    history: { state: null as any, backs: 0, pushState(next: unknown) { this.state = next; }, replaceState(next: unknown) { this.state = next; }, back() { this.backs++; } },
     setTimeout, clearTimeout, requestAnimationFrame: (fn: any) => { fn(); return 1; }, cancelAnimationFrame() {},
   };
   // @ts-expect-error import.meta.url exists in Vitest's Node ESM runtime, not the Worker type library.
@@ -938,7 +939,7 @@ describe("add a workshop", () => {
     const name = field("name", "text");
     const form: any = { ...h.node("form"), dataset: {}, elements: [...inputs, name], matches: (selector: string) => selector === SUBMISSION };
     name.form = form;
-    for (const id of ["pin-label", "pick-note", "duplicate", "duplicate-same", "add-actions", "add-count", "add-title", "where-title", "pick"]) h.nodes.set(id, h.node(id));
+    for (const id of ["pin-label", "pick-note", "duplicate", "duplicate-same", "add-actions", "add-count", "add-title", "where-title", "pick", "addr", "geocode-msg"]) h.nodes.set(id, h.node(id));
     const flow = h.node("flow"); flow.dataset.step = "1";
     const next: any = Object.assign(h.node("next"), { dataset: { action: "step-next" }, disabled: false });
     h.forms.set(".add-flow", flow); h.forms.set(SUBMISSION, form); h.forms.set('[data-action="step-next"]', next);
@@ -947,7 +948,9 @@ describe("add a workshop", () => {
     const move = (zoom: number, center = [-6.2566, 106.7903]) => { h.state.zoom = zoom; h.state.center = center; h.state.move(); };
     const tap = (action: string) => h.event("click", { elt: { closest: (selector: string) => (selector === "[data-action]" ? (action === "step-next" ? next : { dataset: { action } }) : null) } });
     const answer = async (rows: unknown) => { h.state.requests.at(-1).resolve({ ok: true, json: async () => rows }); await tick(); };
-    return { h, flow, form, next, name, move, tap, answer, value: (id: string) => h.nodes.get(id).value, note: (id: string) => h.nodes.get(id).textContent };
+    // What the browser does to the map element itself: taps, keys, wheel.
+    const fire = (type: string, extra: object = {}) => { for (const cb of h.nodes.get("pick").listeners[type] || []) cb({ type, ...extra }); };
+    return { h, flow, form, next, name, move, tap, fire, answer, value: (id: string) => h.nodes.get(id).value, note: (id: string) => h.nodes.get(id).textContent };
   }
 
   it("takes the map's centre as the pin only from street zoom", () => {
@@ -1026,6 +1029,134 @@ describe("add a workshop", () => {
     h.window.TambalBanUI.dispose();
     const fresh = addScreen(h, "?name=Ban+Baru");
     expect(fresh.value("lat")).toBe("");
+  });
+
+  // A lookup that answers after the contributor moved on must not move the pin (it could put the
+  // workshop where the reporter stands), nor leave "Mencari …" behind.
+  const MOVED_ON: Record<string, (screen: ReturnType<typeof addScreen>) => void> = {
+    "a tap on the map": ({ fire }) => { fire("pointerdown"); fire("click"); },
+    "an arrow key on the map": ({ fire }) => fire("keydown", { key: "ArrowLeft" }),
+    "a zoom with the wheel": ({ fire }) => fire("wheel"),
+    "Lanjut": ({ tap }) => tap("step-next"),
+    "Kirim": ({ h, form }) => h.event("htmx:beforeRequest", { elt: form }),
+    "Forward to step 2": ({ h }) => h.popstate({ tambahStep: 2 }),
+  };
+  function slowGps() {
+    const answers: Array<() => void> = [];
+    const navigator = { geolocation: { getCurrentPosition: (ok: any) => answers.push(() => ok({ coords: { latitude: -6.2, longitude: 106.8 } })) } };
+    return { answers, screen: addScreen(clientHarness({ navigator })) };
+  }
+
+  it.each(Object.keys(MOVED_ON))("ignores a position that arrives after %s", (intent) => {
+    const { answers, screen } = slowGps();
+    screen.move(17);
+    screen.tap("locate");
+    MOVED_ON[intent]!(screen);
+    answers[0]!();
+    expect([screen.value("lat"), screen.value("lon")]).toEqual(["-6.256600", "106.790300"]);
+    expect(screen.note("geocode-msg")).not.toMatch(/^Mencari/);
+  });
+
+  it.each(Object.keys(MOVED_ON))("drops an address that arrives after %s", async (intent) => {
+    const screen = addScreen();
+    screen.move(17);
+    screen.h.nodes.get("addr").value = "Jalan Dago";
+    screen.tap("geocode");
+    const search = screen.h.state.requests.at(-1);
+    MOVED_ON[intent]!(screen);
+    search.resolve({ ok: true, json: async () => [{ lat: -6.2, lon: 106.8 }] });
+    await tick();
+    expect([screen.value("lat"), screen.value("lon")]).toEqual(["-6.256600", "106.790300"]);
+    expect(screen.note("geocode-msg")).not.toMatch(/^Mencari/);
+    expect(search.opts.signal.aborted).toBe(true);
+  });
+
+  it("still takes the position after tabbing through the map", () => {
+    const { answers, screen } = slowGps();
+    screen.move(17);
+    screen.tap("locate");
+    screen.fire("keydown", { key: "Tab" });
+    answers[0]!();
+    expect(screen.value("lat")).toBe("-6.200000");
+  });
+
+  it.each([
+    ["an error reply", (request: any) => request.resolve({ ok: false, status: 500, json: async () => ({}) })],
+    ["a timeout", (request: any) => request.reject(new Error("TimeoutError"))],
+  ])("checks for a duplicate again on Lanjut after %s", async (_, fail) => {
+    const { h, move, tap, answer, flow, next } = addScreen();
+    move(17);
+    await settle();
+    fail(h.state.requests.at(-1));
+    await tick();
+    tap("step-next");
+    await answer([NEAR]);
+    expect(flow.dataset.step).toBe("1");
+    expect(next.textContent).toBe("Bukan, lanjut");
+  });
+
+  it("warns again on a new form, after 'Bukan, lanjut' on the last one", async () => {
+    const first = addScreen();
+    first.move(17);
+    first.tap("step-next");
+    await first.answer([NEAR]);
+    first.tap("step-next"); // "Bukan, lanjut"
+    await tick();
+    first.h.window.TambalBanUI.dispose();
+    const again = addScreen(first.h); // the draft brings the pin back
+    await again.answer([NEAR]);
+    expect(again.next.textContent).toBe("Bukan, lanjut");
+  });
+
+  it("fills in the area of a pin moved since, when Forward brings back step 2", async () => {
+    const { h, move, tap, answer, flow, value } = addScreen();
+    move(17);
+    tap("step-next");
+    await answer([]);
+    await answer({ city: "Jakarta Selatan" });
+    h.popstate({ htmx: true }); // Back
+    move(17, [-6.3, 106.8]); // another spot: the city no longer holds
+    h.popstate({ tambahStep: 2 }); // Forward
+    expect(flow.dataset.step).toBe("2");
+    await answer([]); // the duplicate check for the new spot
+    expect(h.state.requests.at(-1).url).toBe("/api/geocode/reverse?lat=-6.300&lon=106.800");
+    await answer({ city: "Depok" });
+    expect(value("city")).toBe("Depok");
+  });
+
+  it("does not let Forward skip the duplicate warning", async () => {
+    const { h, move, tap, answer, flow, next } = addScreen();
+    move(17);
+    tap("step-next");
+    await answer([]);
+    h.popstate({ htmx: true }); // Back
+    move(17, [-6.2563, 106.7903]);
+    h.popstate({ tambahStep: 2 }); // Forward
+    await answer([NEAR]);
+    expect(h.window.history.backs).toBe(1);
+    h.popstate({ htmx: true }); // the browser does go back
+    expect(flow.dataset.step).toBe("1");
+    expect(next.textContent).toBe("Bukan, lanjut");
+  });
+
+  it("does not send while the photo is still uploading", async () => {
+    const { h, move, form } = addScreen();
+    move(17);
+    for (const id of ["toast", "photo-status"]) h.nodes.set(id, h.node(id));
+    h.event("change", { elt: { id: "photo", files: [{ name: "a.jpg" }], isConnected: true, value: "", closest: () => form, matches: () => false } });
+    const held = () => { let prevented = false; h.event("htmx:beforeRequest", { elt: form }, { preventDefault() { prevented = true; } }); return prevented; };
+    expect(held()).toBe(true);
+    expect(h.nodes.get("toast").innerHTML).toContain("Foto masih diunggah");
+    h.state.requests.at(-1).resolve({ ok: true, json: async () => ({ url: "/images/workshops/a.webp" }) });
+    await tick();
+    expect(held()).toBe(false);
+  });
+
+  it("forgets the step 2 a reload leaves in history, so that Back and Ubah still work", () => {
+    const h = clientHarness();
+    h.window.history.state = { tambahStep: 2 }; // the browser keeps it, but the page starts at step 1
+    addScreen(h);
+    expect(h.window.history.state).toBeNull();
   });
 
   it("does not send a form without a pin", () => {

@@ -71,16 +71,20 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
 
 1. `/submit`. Not logged in → login, then back to the form with nothing lost.
 2. Step 1, the pin: move the map until the pin is on the workshop (drag, tap, **Pakai lokasi saya**,
-   or an address search, which needs no dragging). A position counts only at street zoom.
+   or an address search, which needs no dragging). A position counts only at street zoom. A location
+   or address that answers after the next action (map, search, **Lanjut**, **Kirim**) is ignored.
 3. If a published workshop is within 100 m of the pin, it is named with its distance: **Ya, sama**
    opens its page (reporting a change is F5), **Bukan, lanjut** continues. It is checked again on
-   **Lanjut**, so it cannot be skipped by being fast.
+   **Lanjut** (and when the browser's Forward returns to step 2), so it cannot be skipped by being
+   fast. A check that failed is asked again, not read as "none".
 4. Step 2, the details: photo first (*Foto dari seberang jalan supaya mudah dikenali*), then name,
    address, phone with *Nomor ini juga WhatsApp*, hours and services. Only the name is required. City,
    district and province come from the pin and are not typed; the street found there is shown above
-   the form. *Ubah* and the browser's Back return to the pin.
-5. Submit → row with `status = pending`, `source = user`, then `/profil`: *"Terima kasih. Admin akan
-   memeriksa sebelum tampil di peta."* The new entry is under *Kiriman saya* as *Sedang ditinjau*.
+   the form. *Ubah* and the browser's Back return to the pin. **Kirim** waits for the photo upload.
+5. Submit → row with `verified = 0` (`status = pending` once F8 is built), `source = user`, then
+   `/profil`: *"Terima kasih. Admin akan memeriksa sebelum tampil di peta."* The new entry is under
+   *Kiriman saya* as *Sedang ditinjau*; later *Sudah tayang*, or *Tidak tayang* if an admin
+   unpublishes it.
 
 What is typed is kept in memory while you move around the site and go Back; leaving the site or
 logging out clears it.

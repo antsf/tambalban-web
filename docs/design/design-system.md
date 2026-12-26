@@ -181,9 +181,10 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
   Back returns to the map.
 - From 960 px both are on one page: a form column beside a map that stays in view. Only *Kirim untuk
   ditinjau* is yellow; the duplicate choices are outlined.
-- Profil: *Kiriman saya* first (the signed-in user's entries: *Sudah tayang* links to the page,
-  *Sedang ditinjau* does not), then *Tambah bengkel*, *Aplikasi Android* and *Keluar*. An entry an
-  admin removed disappears; showing it as rejected needs M5.
+- Profil: *Kiriman saya* first (the signed-in user's entries: *Sudah tayang* links to the page;
+  *Sedang ditinjau* (yellow) and *Tidak tayang* (neutral, unpublished by an admin) do not), then
+  *Tambah bengkel*, *Aplikasi Android* and *Keluar*. An entry an admin removed disappears; showing it
+  as rejected needs M5.
 
 ### Admin screens
 

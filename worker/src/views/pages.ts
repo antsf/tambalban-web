@@ -381,8 +381,9 @@ export function daftarPage(list: ListFilter, result: ListResult, session: PageSe
 export function profilPage(user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean, submissions: OwnSubmissionRow[] | null = [], justSent = false): string {
   const name = user.full_name?.trim() || user.username?.trim() || "";
   const row = (w: OwnSubmissionRow) => {
-    const inside = `<span class="kiriman-name">${esc(w.name)}</span><span class="status${w.verified ? " is-live" : ""}">${w.verified ? "Sudah tayang" : "Sedang ditinjau"}</span>`;
-    // A waiting workshop has no public page yet, so its row is not a link.
+    const [tone, label] = w.verified ? [" is-live", "Sudah tayang"] : w.verified_at ? [" is-off", "Tidak tayang"] : ["", "Sedang ditinjau"];
+    const inside = `<span class="kiriman-name">${esc(w.name)}</span><span class="status${tone}">${label}</span>`;
+    // Only a published workshop has a public page, so only its row is a link.
     return w.verified ? `<li><a href="/workshops/${esc(w.id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
   };
   const mine = submissions === null ? "<p>Kiriman belum bisa dimuat. Coba muat ulang halaman.</p>"

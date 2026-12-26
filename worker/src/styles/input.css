@@ -284,6 +284,7 @@ button:disabled, .htmx-request button { opacity: .65; cursor: wait; }
 .data-address { display: block; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .status { display: inline-block; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--color-status-warning-bg); color: var(--color-status-warning-fg); font-size: .875rem; font-weight: 700; white-space: nowrap; }
 .status.is-live { background: var(--color-status-success-bg); color: var(--color-status-success-fg); }
+.status.is-off { background: var(--color-bg-subtle); color: var(--color-text-secondary); }
 .data-actions { white-space: nowrap; }
 .data-actions > * { margin-inline-end: 12px; vertical-align: middle; }
 

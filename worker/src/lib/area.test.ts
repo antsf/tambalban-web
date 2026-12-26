@@ -8,6 +8,10 @@ describe("areaFrom", () => {
       .toEqual({ label: "Jalan Radio Dalam, Jakarta Selatan", city: "Jakarta Selatan", district: null, province: "DKI Jakarta" });
     expect(areaFrom({ suburb: "Kebayoran Baru", city_district: "Jakarta Selatan", "ISO3166-2-lvl4": "ID-JK" }).district).toBe("Kebayoran Baru");
   });
+  it("reads Jakarta's city from `city` where there is no city_district", () => {
+    expect(areaFrom({ road: "Jalan Imam Bonjol", village: "Menteng", suburb: "Menteng", city: "Jakarta Pusat", "ISO3166-2-lvl4": "ID-JK" }))
+      .toEqual({ label: "Jalan Imam Bonjol, Jakarta Pusat", city: "Jakarta Pusat", district: "Menteng", province: "DKI Jakarta" });
+  });
   it("uses the regency as the city and the town as the district", () => {
     expect(areaFrom({ village: "Cibinong", town: "Cibinong", county: "Bogor", state: "Jawa Barat" }))
       .toEqual({ label: "Cibinong, Bogor", city: "Bogor", district: "Cibinong", province: "Jawa Barat" });

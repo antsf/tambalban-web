@@ -154,7 +154,8 @@ through Nominatim, which fills the new entry's city, district and province.
 | 429 | Rate limit exceeded |
 | 502 | Nominatim unreachable or errored; the form still sends, without city and province |
 
-**Side effects:** None. The answer is cached (`private`, 1 hour).
+**Side effects:** None. The browser may keep the answer for an hour (`private`); the Worker keeps a
+successful Nominatim answer at the edge for a day, and never an error.
 
 ---
 
@@ -285,7 +286,7 @@ with `source='user'`, `verified=false` — **invisible to the public** until an 
 | `lat`, `lon` | number | required, **Indonesia bounds**: lat -11..6, lon 95..141 |
 | `address`, `city`, `province`, `district`, `phone`, `whatsapp`, `website`, `instagram`, `opening_hours` | string | optional |
 | `image_url` | string | optional, must be an http(s) URL |
-| `phone_is_whatsapp` | boolean | optional; when set, `phone` is also saved as `whatsapp` |
+| `phone_is_whatsapp` | boolean, or `"true"` / `"false"` | optional; when true, `phone` is also saved as `whatsapp` |
 | `motorcycle_tyres`, `car_tyres`, `truck_tyres`, `tubeless_repair`, `vulcanizer`, `balancing`, `spooring`, `roadside_service` | boolean | optional, default `false` |
 
 `website` and `image_url` are rejected if they aren't plain `http://`/`https://` URLs (e.g. a

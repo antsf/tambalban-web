@@ -380,6 +380,18 @@ describe("submissions", () => {
     expect(d1.insertWorkshopD1).toHaveBeenCalledWith(env, FAKE_USER.id, expect.objectContaining({ name: "Tambal Ban Jaya", whatsapp: "08123456" }));
   });
 
+  it.each(["false", false, undefined])("does not take the phone as WhatsApp when the box says %s", async (ticked) => {
+    vi.mocked(d1.insertWorkshopD1).mockResolvedValue({} as never);
+    const res = await app.request(
+      "/api/submissions",
+      // Its own address: submissions are limited to 5 a minute per IP.
+      { method: "POST", headers: { Cookie: loggedInCookie(), "Content-Type": "application/json", "CF-Connecting-IP": `203.0.113.${["false", false, undefined].indexOf(ticked)}` }, body: JSON.stringify({ ...validSubmissionBody(), phone: "08123456", phone_is_whatsapp: ticked }) },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(vi.mocked(d1.insertWorkshopD1).mock.lastCall![2].whatsapp).toBeUndefined();
+  });
+
   it("forwards DB failures as 502 without leaking error text", async () => {
     vi.mocked(d1.insertWorkshopD1).mockRejectedValue(new Error("insert detail"));
     const cookie = loggedInCookie();
@@ -627,14 +639,20 @@ describe("installable web routes", () => {
     expect(fromLogin.headers.get("Location")).toBe("/profil");
   });
   it("shows Profil the session user's own workshops, never an id from the request", async () => {
-    vi.mocked(d1.fetchOwnSubmissionsD1).mockResolvedValue([{ id: UUID, name: "Ban <Jaya>", verified: 1 }, { id: OTHER_UUID, name: "Menunggu", verified: 0 }]);
+    const HIDDEN = "55555555-5555-4555-8555-000000000001";
+    vi.mocked(d1.fetchOwnSubmissionsD1).mockResolvedValue([
+      { id: UUID, name: "Ban <Jaya>", verified: 1, verified_at: "2026-01-02T00:00:00.000Z" },
+      { id: OTHER_UUID, name: "Menunggu", verified: 0, verified_at: null },
+      { id: HIDDEN, name: "Diturunkan", verified: 0, verified_at: "2026-01-02T00:00:00.000Z" },
+    ]);
     const page = await (await app.request("/profil?submitted=1&user_id=someone-else", { headers: { Cookie: loggedInCookie() } }, env)).text();
     expect(d1.fetchOwnSubmissionsD1).toHaveBeenLastCalledWith(env, FAKE_USER.id);
     expect(page).toContain("Terima kasih. Admin akan memeriksa sebelum tampil di peta.");
     expect(page).toContain(`href="/workshops/${UUID}"`);
     expect(page).toContain("Ban &lt;Jaya&gt;");
     expect(page).not.toContain(`href="/workshops/${OTHER_UUID}"`); // its page is not public yet
-    expect(page).toMatch(/Sudah tayang[\s\S]*Sedang ditinjau/);
+    expect(page).toMatch(/Sudah tayang[\s\S]*Sedang ditinjau[\s\S]*Diturunkan[\s\S]*Tidak tayang/); // unpublished by an admin
+    expect(page).not.toContain(`href="/workshops/${HIDDEN}"`);
     vi.mocked(d1.fetchOwnSubmissionsD1).mockRejectedValue(new Error("D1 down"));
     const failed = await app.request("/profil", { headers: { Cookie: loggedInCookie() } }, env);
     expect(failed.status).toBe(200);
@@ -650,6 +668,8 @@ describe("installable web routes", () => {
     const res = await app.request("/api/geocode/reverse?lat=-6.912345&lon=107.612345", { headers }, env);
     expect(await res.json()).toEqual({ label: "Jalan Contoh, Bandung", city: "Bandung", district: null, province: "Jawa Barat" });
     const asked = new URL(String(upstream.mock.calls[0]![0]));
+    // Cached at the edge for a day when Nominatim answers, never when it refuses.
+    expect((upstream.mock.calls[0]![1] as { cf?: unknown }).cf).toEqual({ cacheEverything: true, cacheTtlByStatus: { "200-299": 86400, "300-599": 0 } });
     expect([asked.searchParams.get("lat"), asked.searchParams.get("lon")]).toEqual(["-6.912", "107.612"]);
     upstream.mockRejectedValue(new Error("offline"));
     expect((await app.request("/api/geocode/reverse?lat=-6.912&lon=107.612", { headers }, env)).status).toBe(502);
