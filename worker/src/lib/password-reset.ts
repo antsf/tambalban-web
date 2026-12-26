@@ -1,9 +1,13 @@
 import { constantTimeEqual, sign } from "./admin-auth";
 import * as d1 from "./d1";
 import type { Env } from "./env";
+import { sendMail } from "./mail";
 import { SITE_URL } from "./site";
 
 const TTL_SECONDS = 30 * 60;
+
+/** The link and its routes show only when mail can be sent. */
+export const resetEnabled = (env: Env) => Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD);
 
 /**
  * No table: the link is signed over the current password hash, so it stops working once the
@@ -29,19 +33,10 @@ export async function sendResetMail(env: Env, email: string): Promise<void> {
   if (!user) return;
   const expires = String(Math.floor(Date.now() / 1000) + TTL_SECONDS);
   const token = `${user.id}.${expires}.${await signature(env, user.id, expires, user.password_hash)}`;
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from: "TambalBan <no-reply@tambalban.dpdns.org>", // the domain must be verified in Resend
-      to: user.email,
-      subject: "Ganti password TambalBan",
-      text: [
-        "Ada permintaan ganti password untuk akun TambalBan dengan email ini.",
-        `Buat password baru lewat link ini (berlaku 30 menit, sekali pakai):\n${SITE_URL}/reset-password?token=${token}`,
-        "Kalau bukan kamu yang minta, abaikan email ini. Password kamu tidak berubah.",
-      ].join("\n\n"),
-    }),
-  });
-  if (!res.ok) console.error(`reset mail not sent: HTTP ${res.status}`);
+  const text = [
+    "Ada permintaan ganti password untuk akun TambalBan dengan email ini.",
+    `Buat password baru lewat link ini (berlaku 30 menit, sekali pakai):\n${SITE_URL}/reset-password?token=${token}`,
+    "Kalau bukan kamu yang minta, abaikan email ini. Password kamu tidak berubah.",
+  ].join("\n\n");
+  await sendMail(env, user.email, "Ganti password TambalBan", text);
 }

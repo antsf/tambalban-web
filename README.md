@@ -46,9 +46,9 @@ Fill in `worker/.dev.vars` for local dev (secrets, gitignored — generate from 
 - `SUPABASE_SERVICE_ROLE_KEY` — dashboard → Settings → API → `service_role` secret. Server-only, never commit.
 - `ADMIN_PASSWORD` — whatever you want to log into `/admin` with.
 - `ADMIN_SESSION_SECRET` — random 32+ char string, e.g. `openssl rand -hex 32`.
-- `RESEND_API_KEY` (optional) — turns on *Lupa password?*. Mail goes through [Resend](https://resend.com)
-  (free tier: 100 a day) from `no-reply@tambalban.dpdns.org`, so verify that domain there first (add the
-  DNS records it shows in Cloudflare).
+- `GMAIL_USER` and `GMAIL_APP_PASSWORD` (optional, both) — turn on *Lupa password?*. Mail goes out
+  through that Gmail account's SMTP server (about 500 a day). Use an account made for TambalBan, turn on
+  2-Step Verification, then create an [app password](https://myaccount.google.com/apppasswords) for it.
 - `NOMINATIM_USER_AGENT` (optional) — identifies this app to OSM geocoding.
 - `ADS_ENABLED` (optional, set in `worker/wrangler.jsonc`) — `"1"` shows the labelled ad places. No ad
   network is wired up: that also needs its script, a CSP change and a privacy page.
@@ -87,7 +87,8 @@ cd worker
 wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # once per secret
 wrangler secret put ADMIN_PASSWORD
 wrangler secret put ADMIN_SESSION_SECRET
-wrangler secret put RESEND_API_KEY              # optional: password-reset mail
+wrangler secret put GMAIL_USER                  # optional: password-reset mail
+wrangler secret put GMAIL_APP_PASSWORD
 npm run deploy
 ```
 

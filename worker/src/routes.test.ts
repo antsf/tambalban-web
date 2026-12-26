@@ -3,6 +3,7 @@ import { app } from "./routes";
 import * as d1 from "./lib/d1";
 import * as r2 from "./lib/r2";
 import * as legacyAuth from "./lib/legacy-auth";
+import * as mailer from "./lib/mail";
 import type { Env } from "./lib/env";
 import { setSessionCookie } from "./lib/admin-auth";
 import { resizeUploadImage } from "./lib/image";
@@ -56,6 +57,10 @@ vi.mock("./lib/r2", () => ({
 
 vi.mock("./lib/legacy-auth", () => ({
   verifyAgainstSupabaseAuth: vi.fn(),
+}));
+
+vi.mock("./lib/mail", () => ({
+  sendMail: vi.fn(),
 }));
 
 vi.mock("./lib/image", () => ({
@@ -708,11 +713,11 @@ describe("installable web routes", () => {
 });
 
 describe("lupa password", () => {
-  const mailEnv: Env = { ...env, RESEND_API_KEY: "re_test" };
+  const mailEnv: Env = { ...env, GMAIL_USER: "tambalban@example.com", GMAIL_APP_PASSWORD: "abcd efgh ijkl mnop" };
   const account = { id: UUID, email: "", password_hash: null as string | null };
   let run = 0;
   let pending: Promise<unknown>[] = [];
-  let mail: ReturnType<typeof vi.spyOn>;
+  const mail = vi.mocked(mailer.sendMail);
   const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as unknown as ExecutionContext;
   // a fresh address and IP per test, so the limiter of one test never reaches the next
   const post = (path: string, body: object, e: Env = mailEnv) =>
@@ -722,7 +727,10 @@ describe("lupa password", () => {
     await Promise.all(pending);
     return res;
   };
-  const sentMail = () => JSON.parse((mail.mock.calls[0]![1] as RequestInit).body as string) as { to: string; text: string };
+  const sentMail = () => {
+    const [, to, , text] = mail.mock.calls[0]!;
+    return { to, text };
+  };
   const sentLink = () => new URL(/https:\S+/.exec(sentMail().text)![0]);
   const resetPage = async (token: string) => (await app.request(`/reset-password?token=${encodeURIComponent(token)}`, {}, mailEnv)).text();
 
@@ -731,13 +739,13 @@ describe("lupa password", () => {
     pending = [];
     account.email = `lupa${++run}@example.com`;
     account.password_hash = null;
-    mail = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
     vi.mocked(d1.findUserByEmail).mockImplementation(async (_env, email) => (email === account.email ? (account as never) : null));
     vi.mocked(d1.findPasswordHash).mockImplementation(async () => ({ password_hash: account.password_hash }));
   });
-  afterEach(() => { mail.mockRestore(); vi.useRealTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("is offered on Masuk only when mail is set up", async () => {
+    expect((await app.request("/lupa-password", {}, { ...env, GMAIL_USER: "tambalban@example.com" })).status).toBe(404);
     expect(await (await app.request("/login", {}, env)).text()).not.toContain("/lupa-password");
     expect(await (await app.request("/login", {}, mailEnv)).text()).toContain('href="/lupa-password"');
     expect((await app.request("/lupa-password", {}, env)).status).toBe(404);

@@ -207,7 +207,8 @@ Public. Logs in an existing contributor.
 
 ### POST /api/auth/forgot
 
-Public, 5 per minute per IP. Mails a password-reset link. Only when the `RESEND_API_KEY` secret is set
+Public, 5 per minute per IP. Mails a password-reset link. Only when the `GMAIL_USER` and
+`GMAIL_APP_PASSWORD` secrets are set
 (otherwise this route and the `/lupa-password` page answer 404, and *Masuk* shows no link).
 
 **Request Body:** `{ "email": string }`
@@ -216,7 +217,7 @@ Public, 5 per minute per IP. Mails a password-reset link. Only when the `RESEND_
 mail is sent after the response; 400 for an invalid address; 429 over the limit. One mail a minute per
 address (in memory, per Worker instance).
 
-**Side effects:** One mail through Resend when the account exists. The link is
+**Side effects:** One mail through Gmail's SMTP server when the account exists. The link is
 `/reset-password?token=…`, valid 30 minutes and until the password changes. No table: the token is
 signed over the current password hash with a key derived from `ADMIN_SESSION_SECRET`.
 
