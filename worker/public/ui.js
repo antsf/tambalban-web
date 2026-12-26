@@ -112,7 +112,7 @@
   function resize(state) {
     if (!alive(state)) return;
     state.resizing = true;
-    state.map.invalidateSize({ pan: state.kind === 'detail' }); // fires moveend synchronously
+    state.map.invalidateSize({ pan: state.kind === 'detail' || state.kind === 'drop' }); // fires moveend synchronously
     state.resizing = false;
   }
   // The chosen marker leaves its cluster, so it is always visible and stands out.
@@ -270,31 +270,22 @@
     text('location-status', ''); text('suggest-note', '');
     return ++listAttempt;
   }
-  // Used by the map screen, the location picker and the list, which has no map to centre.
+  // Used by the map screen and the list, which has no map to centre. The add form has locateForAdd().
   function locate() {
-    const state = discovery() || picker();
+    if (document.querySelector('.add-flow')) { locateForAdd(); return; }
+    const state = discovery();
     const list = state ? null : byId('daftar');
-    const picking = state?.kind === 'picker';
-    const status = picking ? 'geocode-msg' : 'location-status';
+    const status = 'location-status';
     if (!state && !list) { text(status, 'Peta belum siap. Coba lagi setelah peta dimuat.'); return; }
-    if (!navigator.geolocation) {
-      if (picking) text(status, 'Lokasi tidak tersedia di peramban ini. Cari atau geser peta.');
-      else askWhere('<strong>Lokasi tidak tersedia di peramban ini.</strong> Cari nama kota atau jalan.');
-      return;
-    }
+    if (!navigator.geolocation) { askWhere('<strong>Lokasi tidak tersedia di peramban ini.</strong> Cari nama kota atau jalan.'); return; }
     const attempt = state ? ++state.locationAttempt : listIntent();
     const current = () => state ? alive(state) && attempt === state.locationAttempt : list.isConnected && attempt === listAttempt;
     text(status, 'Mencari lokasi Anda…');
     navigator.geolocation.getCurrentPosition(position => {
       if (!current()) return;
       const { latitude: lat, longitude: lon } = position.coords;
-      if (!inIndonesia(lat, lon)) {
-        if (picking) text(status, 'Lokasi Anda di luar Indonesia. Cari alamat atau pilih titik di peta.');
-        else askWhere('<strong>Lokasi Anda di luar Indonesia.</strong> Cari nama kota atau jalan.');
-        return;
-      }
+      if (!inIndonesia(lat, lon)) { askWhere('<strong>Lokasi Anda di luar Indonesia.</strong> Cari nama kota atau jalan.'); return; }
       here = [lat, lon]; listArea = null;
-      if (picking) { setPin(state, lat, lon); text(status, 'Peta dipusatkan ke lokasi Anda. Posisi perangkat bisa kurang akurat.'); return; }
       if (list) {
         listArea = { at: here };
         text(status, '');
@@ -306,7 +297,6 @@
       addMe(state);
     }, async error => {
       if (!current()) return;
-      if (picking) { text(status, error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.'); return; }
       // Code 1 is "denied"; only the Permissions API knows whether the browser would ask again.
       let permission;
       if (error.code === 1) try { permission = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch (_) { /* no Permissions API */ }
@@ -581,26 +571,166 @@
     hintTimer = setTimeout(step, HINT_PAUSE_MS);
   }
   async function geocode() {
-    const state = picker(); const query = byId('addr')?.value.trim();
-    if (!state) return;
+    const query = byId('addr')?.value.trim();
+    if (!adding()) return;
+    const current = newLookup('Mencari alamat…');
     if (!query || query.length < 3) { text('geocode-msg', 'Masukkan minimal 3 karakter alamat atau nama kota.'); return; }
-    state.geocodeController?.abort();
-    const controller = new AbortController(); state.geocodeController = controller;
-    text('geocode-msg', 'Mencari alamat…');
+    const controller = new AbortController(); addSearch = controller;
     try {
       const response = await fetch('/api/geocode?' + new URLSearchParams({ q: query }), { signal: controller.signal });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const rows = await response.json();
-      if (!alive(state) || state.geocodeController !== controller) return;
+      if (!current()) return;
       if (!Array.isArray(rows) || !rows.length) { text('geocode-msg', 'Alamat tidak ditemukan. Coba nama jalan atau kota yang lebih spesifik.'); return; }
       const row = rows[0];
       if (!inIndonesia(row.lat, row.lon)) { text('geocode-msg', 'Hasil di luar Indonesia. Pilih titik di peta.'); return; }
-      setPin(state, row.lat, row.lon);
+      goToPoint([row.lat, row.lon]);
       text('geocode-msg', row.display_name || 'Alamat ditemukan. Periksa titik sebelum mengirim.');
-      if (byId('address') && !byId('address').value) byId('address').value = row.display_name || '';
     } catch (error) {
-      if (alive(state) && state.geocodeController === controller && error.name !== 'AbortError') text('geocode-msg', 'Gagal mencari alamat. Periksa koneksi lalu coba lagi.');
+      if (current() && error.name !== 'AbortError') text('geocode-msg', 'Gagal mencari alamat. Periksa koneksi lalu coba lagi.');
     }
+  }
+  // ---------- add a workshop (/submit) ----------
+  // The pin is the map's centre; the form's hidden lat/lon are its only record, so a restored draft brings it back.
+  const SUBMISSION = 'form[hx-post="/api/submissions"]';
+  const PIN_ZOOM = 15; // from here a pin can sit on one building
+  const adding = () => document.querySelector('.add-flow');
+  const addPoint = () => { const lat = byId('lat')?.value; const lon = byId('lon')?.value; return lat && lon ? [Number(lat), Number(lon)] : null; };
+  const samePoint = point => byId('lat')?.value === point[0].toFixed(6) && byId('lon')?.value === point[1].toFixed(6);
+  const roughly = point => point.map(part => part.toFixed(3)); // about 100 m: all that leaves before submitting (spec 7)
+  const dropMap = () => Array.from(maps.values()).find(state => state.kind === 'drop');
+  let addAttempt = 0; // whatever the contributor does next wins over a lookup still loading
+  let addSearch = null;
+  let addTimer = 0;
+  let addLook = null; // the duplicate check for the current pin
+  let addShown = null; // the workshop the warning names
+  let addDismissed = null; // "Bukan, lanjut": that one is not this one
+  function choosePoint(point) {
+    if (point && !inIndonesia(...point)) { text('pick-note', 'Pilih titik di wilayah Indonesia.'); point = null; }
+    const [lat, lon] = point ? point.map(part => part.toFixed(6)) : ['', ''];
+    const latField = byId('lat'); const lonField = byId('lon');
+    if (!latField || !lonField || (latField.value === lat && lonField.value === lon)) return;
+    latField.value = lat; lonField.value = lon;
+    for (const id of ['city', 'district', 'province']) { const field = byId(id); if (field) field.value = ''; }
+    text('pin-label', point ? 'Pin di ' + point[0].toFixed(5) + ', ' + point[1].toFixed(5) : 'Pin belum dipilih');
+    if (point) text('pick-note', 'Geser peta sampai pin tepat di bengkel.');
+    captureSubmissionDraft();
+    showDuplicate(null);
+    clearTimeout(addTimer);
+    if (point) addTimer = setTimeout(() => look(point), 400);
+  }
+  // The contributor moved on: an address or position still loading must not move the pin, nor say it is looking.
+  function dropLookups() {
+    addAttempt++; addSearch?.abort(); addSearch = null;
+    if (byId('geocode-msg')?.textContent.startsWith('Mencari ')) text('geocode-msg', '');
+  }
+  // Starts a lookup; the returned check turns false once the contributor has moved on.
+  function newLookup(message) {
+    dropLookups();
+    const flow = adding(); const attempt = addAttempt;
+    text('geocode-msg', message);
+    return () => flow.isConnected && attempt === addAttempt;
+  }
+  const mapKey = event => { if (/^(Arrow|[-+=_]$)/.test(event.key)) dropLookups(); }; // Leaflet's pan and zoom keys
+  // Also works without a map (it failed to load): the fields are what gets sent.
+  function goToPoint(point) {
+    choosePoint(point);
+    dropMap()?.map.setView(point, 17, { animate: !reducedMotion() });
+  }
+  function nearbyWorkshop(point) {
+    const key = point.join(',');
+    if (addLook?.key !== key) {
+      const [lat, lon] = roughly(point).map(Number);
+      const box = new URLSearchParams({ minLat: (lat - 0.002).toFixed(3), maxLat: (lat + 0.002).toFixed(3), minLng: (lon - 0.002).toFixed(3), maxLng: (lon + 0.002).toFixed(3) });
+      const found = fetch('/api/workshops?' + box, { signal: window.AbortSignal?.timeout?.(5000) })
+        .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
+        .then(rows => rows.map(row => ({ ...row, metres: kmBetween(point, row.lat, row.lon) * 1000 }))
+          .filter(row => row.metres <= 100).sort((a, b) => a.metres - b.metres)[0] || null)
+        // A failed check is not "no duplicate": forget it, so Lanjut asks again (the admin review warns too).
+        .catch(() => { if (addLook?.found === found) addLook = null; return null; });
+      addLook = { key, found };
+    }
+    return addLook.found;
+  }
+  async function look(point) {
+    const near = await nearbyWorkshop(point);
+    if (!adding() || !samePoint(point)) return;
+    showDuplicate(near);
+    if (!phone()) describePoint(point);
+  }
+  function showDuplicate(near) {
+    const box = byId('duplicate'); if (!box) return;
+    const show = !!near && near.id !== addDismissed;
+    addShown = show ? near.id : null;
+    box.innerHTML = show ? `<p class="duplicate"><span><strong>${escape(near.name)}</strong> sudah tercatat ${Math.round(near.metres)} m dari pin. Bengkel yang sama?</span></p>` : '';
+    const same = byId('duplicate-same'); if (same) { same.hidden = !show; if (show) same.href = '/workshops/' + encodeURIComponent(near.id); }
+    const next = document.querySelector('[data-action="step-next"]'); if (next) next.textContent = show ? 'Bukan, lanjut' : 'Lanjut';
+    byId('add-actions')?.classList.toggle('has-duplicate', show);
+    const state = dropMap();
+    if (!state) return;
+    state.duplicate?.remove?.();
+    state.duplicate = show ? window.L.marker([near.lat, near.lon], { interactive: false, keyboard: false, ...marker('ban-marker', 32) }).addTo(state.map) : null;
+  }
+  // The area under the pin: stored with the submission and shown in words.
+  async function describePoint(point) {
+    const [lat, lon] = roughly(point);
+    try {
+      const response = await fetch('/api/geocode/reverse?' + new URLSearchParams({ lat, lon }));
+      if (!response.ok) return;
+      const area = await response.json();
+      if (!adding() || !samePoint(point)) return;
+      for (const id of ['city', 'district', 'province']) { const field = byId(id); if (field) field.value = area[id] || ''; }
+      if (area.label) text('pin-label', 'Pin di sekitar ' + area.label);
+      captureSubmissionDraft();
+    } catch (_) { /* the chip keeps the coordinates, and an admin can fill the area */ }
+  }
+  function locateForAdd() {
+    const current = newLookup('Mencari lokasi kamu…');
+    if (!navigator.geolocation) { text('geocode-msg', 'Lokasi tidak tersedia di peramban ini. Cari alamat atau geser peta.'); return; }
+    navigator.geolocation.getCurrentPosition(position => {
+      if (!current()) return;
+      const { latitude: lat, longitude: lon } = position.coords;
+      if (!inIndonesia(lat, lon)) { text('geocode-msg', 'Lokasi kamu di luar Indonesia. Cari alamat atau pilih titik di peta.'); return; }
+      goToPoint([lat, lon]);
+      text('geocode-msg', 'Peta dipusatkan ke lokasi kamu. Posisi perangkat bisa kurang akurat.');
+    }, error => {
+      if (current()) text('geocode-msg', error.code === 1 ? 'Akses lokasi ditolak. Izinkan lokasi di peramban, atau cari dan geser peta.' : 'Lokasi tidak ditemukan. Coba lagi atau cari alamat.');
+    }, { ...GEO, enableHighAccuracy: true, maximumAge: 0 });
+  }
+  // The phone shows one step at a time; from 960px both are on screen.
+  function showStep(step) {
+    const flow = adding(); if (!flow) return;
+    if (step === 2) dropLookups(); // the pin is settled, also when Forward brings you here
+    flow.dataset.step = String(step);
+    text('add-count', step + ' dari 2');
+    text('add-title', step === 2 ? 'Data bengkel' : 'Tambah bengkel');
+    const state = dropMap(); if (step === 1 && state) resize(state);
+    byId(step === 2 ? 'add-title' : 'where-title')?.focus?.({ preventScroll: true });
+    window.scrollTo?.(0, 0);
+  }
+  async function stepNext(button) {
+    const point = addPoint();
+    if (!point) { text('pick-note', 'Perbesar peta, cari alamat, atau pakai lokasi saya dulu.'); return; }
+    dropLookups(); // this pin is the one meant
+    if (addShown) { addDismissed = addShown; showDuplicate(null); } // "Bukan, lanjut"
+    else {
+      button.disabled = true;
+      const near = await nearbyWorkshop(point);
+      button.disabled = false;
+      if (!button.isConnected || !samePoint(point)) return;
+      if (near && near.id !== addDismissed) { showDuplicate(near); return; }
+    }
+    if (!phone()) { byId('name')?.focus(); return; }
+    showStep(2);
+    window.history.pushState({ tambahStep: 2 }, '');
+    describePoint(point);
+  }
+  // Forward brings step 2 back without pressing Lanjut: do here what Lanjut does.
+  async function resumeStep(point) {
+    const near = await nearbyWorkshop(point);
+    if (!samePoint(point) || adding()?.dataset.step !== '2') return;
+    if (near && near.id !== addDismissed) { showDuplicate(near); window.history.back(); return; }
+    describePoint(point);
   }
   const uploads = new Map();
   async function uploadPhoto(input) {
@@ -621,6 +751,7 @@
       if (!response.ok || !result.url) throw new Error(result.error || 'Gagal mengunggah foto.');
       if (byId('image_url')) byId('image_url').value = result.url;
       text('photo-status', 'Foto diunggah.');
+      captureSubmissionDraft();
     } catch (error) {
       if (!current() || error.name === 'AbortError') return;
       text('photo-status', error.message || 'Gagal mengunggah. Coba lagi.'); input.value = '';
@@ -651,8 +782,9 @@
     const preview = kind === 'detail' && phone();
     // Admin maps carry the workshop's position in data-lat / data-lon.
     const at = container.dataset.lat !== undefined ? [Number(container.dataset.lat), Number(container.dataset.lon)] : null;
-    let view = at ? [...at, 17] : kind === 'picker' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
-    if (kind !== 'detail') try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
+    const pinned = kind === 'drop' ? addPoint() : null; // a restored draft
+    let view = pinned ? [...pinned, 17] : at ? [...at, 17] : kind === 'picker' || kind === 'drop' ? [-6.2, 106.8, 11] : [-2.5, 118, 5];
+    if (kind !== 'detail' && !pinned) try { const cached = JSON.parse(container.dataset.mapView || 'null'); if (Array.isArray(cached) && cached.length === 3 && cached.every(Number.isFinite)) view = cached; } catch (_) { /* default view */ }
     const zoomButtons = window.L.control?.zoom;
     const map = window.L.map(container, { zoomControl: !zoomButtons && !preview, dragging: !preview, zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion() }).setView(view.slice(0, 2), view[2]);
     // Bottom corner: within thumb reach and clear of the search field over the map.
@@ -660,7 +792,11 @@
     const state = { container, map, kind, markers: new Map(), sequence: 0, locationAttempt: 0, disposed: false, selected: container.dataset.selectedWorkshop || null };
     maps.set(container, state);
     const tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(map);
-    tiles.on('tileerror', () => { if (alive(state)) text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.'); });
+    tiles.on('tileerror', () => {
+      if (!alive(state)) return;
+      if (kind === 'drop') text('pick-note', 'Latar peta belum tersedia. Periksa koneksi; cari alamat dan lokasi saya masih bisa dipakai.');
+      else text(kind === 'picker' ? 'pick-note' : 'location-status', 'Latar peta belum tersedia. Periksa koneksi; daftar dan koordinat tetap dapat digunakan.');
+    });
     if (kind === 'discovery') {
       state.layer = markerLayer(map); map.on('moveend', () => { if (!state.resizing) schedule(state); });
       // Back from a detail page: history restores the panel, so keep measuring from the same point.
@@ -668,6 +804,20 @@
       load(state);
     }
     else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
+    else if (kind === 'drop') {
+      map.on('click', event => map.setView(event.latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion() }));
+      // Tap, drag, pinch, wheel, zoom button or key: all newer than a lookup still loading. Listened on
+      // the element, because Leaflet's own events also fire when a script moves the map.
+      for (const type of ['pointerdown', 'click', 'wheel']) container.addEventListener(type, dropLookups, { capture: true, passive: true });
+      container.addEventListener('keydown', mapKey, true);
+      map.on('moveend', () => {
+        if (state.resizing) return;
+        const near = map.getZoom() >= PIN_ZOOM; const centre = map.getCenter();
+        choosePoint(near ? [centre.lat, centre.lng] : null);
+        if (!near) text('pick-note', 'Perbesar peta sampai pin tepat di bengkel.');
+      });
+      if (pinned) look(pinned);
+    }
     else if (kind === 'review') window.L.marker(at, { interactive: false, keyboard: false, ...marker('ban-pin', 40) }).addTo(map);
     else if (kind === 'detail') {
       window.L.marker(at, { interactive: false, keyboard: false, zIndexOffset: 1000, ...marker('ban-marker is-selected', 40) }).addTo(map);
@@ -708,9 +858,11 @@
   // Private pages stay hx-history=false. Keep contributor drafts only in this
   // live page's memory, not localStorage/history HTML; logout/full navigation clears it.
   let submissionDraft = null;
+  let draftSearch = '';
   function captureSubmissionDraft() {
-    const form = document.querySelector('form[hx-post="/api/submissions"]');
+    const form = document.querySelector(SUBMISSION);
     if (!form) return;
+    draftSearch = window.location.search;
     submissionDraft = {};
     for (const field of form.elements) {
       if (!field.name || field.type === 'file' || field.type === 'submit' || field.type === 'button' || /password|token|secret|csrf|authorization/i.test(field.name)) continue;
@@ -718,14 +870,20 @@
     }
   }
   function restoreSubmissionDraft() {
-    const form = document.querySelector('form[hx-post="/api/submissions"]');
-    if (!form || !submissionDraft || form.dataset.draftRestored) return;
+    const form = document.querySelector(SUBMISSION);
+    if (!form || form.dataset.draftRestored) return;
+    form.dataset.draftRestored = 'true'; // once, when the form first appears
+    // A new form knows nothing of the last one's lookups, duplicate check or "Bukan, lanjut".
+    dropLookups(); addLook = null; addShown = null; addDismissed = null;
+    // A reload at step 2 keeps that history state on a page that starts at step 1: Back would do nothing.
+    if (window.history.state?.tambahStep === 2) window.history.replaceState(null, '');
+    // "Tambah bengkel ini" from the map search starts afresh: an older draft must not replace its name.
+    if (!submissionDraft || (new URLSearchParams(window.location.search).has('name') && window.location.search !== draftSearch)) return;
     for (const field of form.elements) {
       const saved = submissionDraft[field.name]; if (!saved || field.type === 'file') continue;
       field.value = saved.value;
       if (field.type === 'checkbox' || field.type === 'radio') field.checked = saved.checked;
     }
-    form.dataset.draftRestored = 'true';
     if (byId('image_url')?.value) text('photo-status', 'Foto diunggah.');
   }
   function currentAdminFilters() {
@@ -745,7 +903,7 @@
     else if (containers.length) ensureLeaflet().then(() => containers.forEach(mount)).catch(() => {
       text('map-hint', 'Gagal memuat peta. Periksa koneksi lalu coba lagi.'); const retry = byId('retry-map'); if (retry) retry.hidden = false;
       byId('map-status')?.classList.add('has-error');
-      text('pick-note', 'Peta gagal dimuat. Isi koordinat manual atau muat ulang halaman.'); busy(false);
+      text('pick-note', adding() ? 'Peta gagal dimuat. Cari alamat atau pakai lokasi saya, atau muat ulang halaman.' : 'Peta gagal dimuat. Isi koordinat manual atau muat ulang halaman.'); busy(false);
     });
     startHints();
     initList();
@@ -855,6 +1013,12 @@
       else if (byId('daftar')) { listIntent(); listArea = { at, from }; refreshList(); }
     }
     else if (action === 'geocode') geocode();
+    else if (action === 'step-next') stepNext(button);
+    else if (action === 'step-back') {
+      if (!phone()) byId('pick')?.focus();
+      else if (window.history.state?.tambahStep === 2) window.history.back();
+      else showStep(1);
+    }
     else if (action === 'copy-address') copyAddress(button.dataset.address);
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
@@ -879,6 +1043,7 @@
   });
   const isSearch = id => id === 'q' || id === 'daftar-q';
   document.addEventListener('input', event => {
+    if (event.target.form?.matches?.(SUBMISSION)) captureSubmissionDraft();
     if (event.target.id === 'q') { stopHints(); if (phone()) setSearching(true); suggest(); }
     if (event.target.id !== 'daftar-q') return;
     stopHints();
@@ -904,6 +1069,12 @@
     }
   });
   document.addEventListener('htmx:beforeRequest', event => {
+    if (event.detail.elt?.matches?.(SUBMISSION)) {
+      if (!addPoint()) { event.preventDefault(); toast('Pilih titik bengkel di peta dulu.', true); if (phone()) showStep(1); return; }
+      // Sending now would save the workshop without the photo.
+      if (uploads.has(event.detail.elt)) { event.preventDefault(); toast('Foto masih diunggah. Tunggu sebentar, lalu kirim lagi.', true); return; }
+      dropLookups(); // sent with this pin: it stays, also if the server says no
+    }
     if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
       pagination?.controller?.abort();
       if (pagination) {
@@ -975,6 +1146,15 @@
     dispose(); queueMicrotask(() => init({ force: true }));
   });
   document.addEventListener('htmx:historyRestore', () => init({ force: true }));
+  // Step 2 of the add form is a history entry of its own. Caught before htmx, which would otherwise
+  // reload /submit from the server when step 1's entry is one of its own.
+  window.addEventListener('popstate', event => {
+    const flow = adding(); if (!flow || window.location.pathname !== '/submit') return;
+    const step = event.state?.tambahStep === 2 && addPoint() ? 2 : 1;
+    if (String(step) === flow.dataset.step) return;
+    event.stopImmediatePropagation(); showStep(step);
+    if (step === 2) resumeStep(addPoint());
+  }, true);
   document.addEventListener('htmx:sendError', () => toast('Koneksi terputus. Periksa koneksi dan coba lagi.', true));
   // A boosted page that answers 4xx/5xx is not swapped in, so say something.
   document.addEventListener('htmx:responseError', event => { if (event.detail.target?.id === 'page-shell') toast('Halaman tidak bisa dimuat. Coba lagi.', true); });

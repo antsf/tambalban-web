@@ -201,6 +201,13 @@ console.log("\n[4] Submit flow");
     );
     check("missing name rejected (400)", noname.status === 400, `status=${noname.status}`);
 
+    const form = await get("/submit", { cookie: `tb_access_token=${token}` });
+    check("add form has the two steps and no typed coordinates", form.text.includes('data-map="drop"') && form.text.includes('<input type="hidden" id="lat" name="lat" />'));
+
+    const mine = await get("/profil?submitted=1", { cookie: `tb_access_token=${token}` });
+    check("Profil lists the new submission as waiting", mine.text.includes(`QA Workshop ${ts}`) && mine.text.includes("Sedang ditinjau"));
+    check("Profil thanks the sender after a submission", mine.text.includes("Admin akan memeriksa"));
+
     const badJson = await post("/api/submissions", "not json", { cookie: `tb_access_token=${token}` });
     check("bad JSON rejected (400)", badJson.status === 400, `status=${badJson.status}`);
   } else {
@@ -245,9 +252,9 @@ console.log("\n[4b] Session consistency");
     check("admin session consistency — skipped (no session)", true, "skipped: no admin session");
   }
 
-  // Flash message after submit
-  const flash = await get("/?submitted=1");
-  check("home shows submitted flash toast", flash.text.includes("Kiriman diterima"));
+  // The add form's area lookup is for contributors only.
+  const reverse = await get("/api/geocode/reverse?lat=-6.2&lon=106.8");
+  check("reverse geocode refuses a visitor without a session", reverse.status === 401, `status=${reverse.status}`);
 }
 
 // ---------- 5. Geocode API ----------

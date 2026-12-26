@@ -101,6 +101,15 @@ describe("admin queries on D1", () => {
     await env.DB.prepare("UPDATE tambal_ban SET whatsapp = NULL, opening_hours = NULL WHERE id = ?").bind(FAR).run();
   });
 
+  it("lists only the contributor's own workshops, newest first", async () => {
+    // Before any publish below: both of the sender's rows are still waiting.
+    expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null },
+      { id: OLDER, name: OLDER, verified: 0, verified_at: null },
+    ]);
+    expect(await d1.fetchOwnSubmissionsD1(env, "44444444-4444-4444-8444-000000000001")).toEqual([]);
+  });
+
   it("edits and publishes in one statement without touching source or sender", async () => {
     await d1.updateWorkshopD1(env, OLDER, {
       name: "Nama baru", lat: -6.251, lon: 106.791, address: "Jalan Baru", city: "Jakarta", phone: "0811",
@@ -130,5 +139,11 @@ describe("admin queries on D1", () => {
     await d1.unpublishWorkshopD1(env, LIVE);
     expect(await d1.fetchAdminWorkshopD1(env, LIVE)).toMatchObject({ verified: 0, address: "Jalan Contoh" });
     expect(await d1.fetchWorkshopByIdD1(env, LIVE)).toBeNull();
+    // An unpublished submission keeps verified_at: that is how Profil tells it from a waiting one.
+    await d1.unpublishWorkshopD1(env, OLDER);
+    expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null },
+      { id: OLDER, name: "Nama baru", verified: 0, verified_at: expect.any(String) },
+    ]);
   });
 });

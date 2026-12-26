@@ -80,7 +80,7 @@ Done when: CI green, no behaviour change visible to users except no silent trunc
       markers (a number counts a cluster), selected marker ringed, user location marker.
 - [ ] Detail page: map, actions, filled details with copy address, completeness meter naming what is
       missing (missing-data links come with M4); 410 for closed workshops.
-- [ ] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m.
+- [x] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m. Done 2026-12-26.
 - [ ] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
 
 Done when: flows 1–3 in `flows.md` pass the [definition of done](../design/handoff.md#definition-of-done-for-ui-pull-requests);

@@ -130,6 +130,9 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Workshop row | Exists (map, Daftar) | with/without address, photo, selected | Distance post, name. Map: *Rute*, the selected row adds a yellow *Rute* and *Detail*. Daftar: the whole row is a link, with the photo (lazy, fixed size) or an arrow; no empty photo box |
 | Floating button | Exists | | *+ Tambah* on Daftar below 960 px; hidden while the list's own *Tambah bengkel* is visible |
 | Missing-data link | New | | Warning colors; goes to F5 with the field preselected |
+| Pin picker | Exists (add) | unset, set, possible duplicate | The pin stays at the map's centre and the map moves under it |
+| Photo field | Exists (add) | empty, uploading, uploaded, failed | Dashed box with the advice in it; first field of step 2 |
+| Submission row | Exists (Profil) | published (link), waiting | The status is a chip with text |
 | Completeness meter | Exists (workshop page) | 0–6 | The number and the missing names are text; the bar is decorative. Warning colors until all six are filled |
 | Map panel | Exists, extend | loading, tiles failed, empty, truncated; clusters; user location | Leaflet; markers carry no numbers (a number counts a cluster). The selected one is larger, ringed yellow and kept out of clusters |
 | Kind picker | New | 4 options, one selected | Buttons with `aria-pressed` inside a `fieldset` |
@@ -169,6 +172,19 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
   to the bottom. The phone map does not drag, so it never traps the page scroll.
 - From 960 px: a 400 px column beside a full-height map that also shows the workshops around.
 - The photo is 4:3 (240 px tall below 960 px) and sized before it loads, so nothing shifts.
+
+### Add a workshop (`/submit`) and Profil
+
+- Below 960 px one step at a time (*1 dari 2*, *2 dari 2*). Step 1: the map fills the space under the
+  search field, then *Bengkelnya di sini?* with *Lanjut*, or *Ya, sama* and *Bukan, lanjut*, at the
+  bottom. Step 2: the form with *Kirim untuk ditinjau* at the bottom. Step 2 is a history entry, so
+  Back returns to the map.
+- From 960 px both are on one page: a form column beside a map that stays in view. Only *Kirim untuk
+  ditinjau* is yellow; the duplicate choices are outlined.
+- Profil: *Kiriman saya* first (the signed-in user's entries: *Sudah tayang* links to the page;
+  *Sedang ditinjau* (yellow) and *Tidak tayang* (neutral, unpublished by an admin) do not), then
+  *Tambah bengkel*, *Aplikasi Android* and *Keluar*. An entry an admin removed disappears; showing it
+  as rejected needs M5.
 
 ### Admin screens
 
