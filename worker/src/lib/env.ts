@@ -5,6 +5,8 @@ export interface Env {
   ADMIN_PASSWORD: string;
   ADMIN_SESSION_SECRET: string;
   NOMINATIM_USER_AGENT?: string;
+  /** "1" shows the labelled ad slots. Off otherwise: no ad script and no CSP change come with it. */
+  ADS_ENABLED?: string;
   /** D1 migration — see specs/d1-migration-plan.md. Live for admin routes + public map/search (Phase 4c); auth/submit still on Supabase. */
   DB: D1Database;
   /** R2 migration (Phase 4b) — replaces Supabase Storage's `workshops` bucket. Served publicly via GET /images/workshops/:key (lib/r2.ts), not R2's own r2.dev domain. */

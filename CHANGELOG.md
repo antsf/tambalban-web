@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- An invitation to the Android app on the map screen: on Android phones a floating banner at first,
+  then a thin bar above the map once there are results; on desktop a card with a QR code, and the code
+  again in the footer. A closed banner stays closed for 30 days. Phones that are not Android and the
+  installed web app see none of it, Profil's app row included.
+- Places for ads after the sixth row of *Daftar*, under a workshop's details and after the third result
+  beside the desktop map, each labelled *Iklan* and 320×100. Off until `ADS_ENABLED` is `"1"`; no ad
+  script comes with it.
 - *Tambah* has two steps. Put the pin on the workshop (a published one within 100 m is named with its
   distance: *Ya, sama* opens it, *Bukan, lanjut* continues), then fill in the details, photo first;
   only the name is required, and one tick saves the phone number as WhatsApp too. City, district and

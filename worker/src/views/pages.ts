@@ -1,5 +1,5 @@
 import { esc, layout, errorToast, field, checkbox } from "./layout";
-import { BOOST, backLink, button, icon, notice, pageHeading, playBadge, storedPhoto } from "./components";
+import { BOOST, adSlot, appBanner, backLink, button, icon, notice, pageHeading, playBadge, storedPhoto } from "./components";
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import type { ListFilter, OwnSubmissionRow } from "../lib/d1";
@@ -36,8 +36,9 @@ const cityChips = () => `<div class="city-chips" role="group" aria-label="Pilih 
 const filled = (value: string | null | undefined): value is string => !!value?.trim();
 
 // Phones: map above, panel below. From 960px: panel on the left. ui.js switches data-view (intro, results, where).
-export function homePage(session: { email: string | null; admin: boolean } = { email: null, admin: false }): string {
+export function homePage(session: { email: string | null; admin: boolean } = { email: null, admin: false }, ads = false): string {
   const body = `
+    ${appBanner("thin")}
     <div class="discovery" data-view="intro">
       <div class="sheet-col">
         <div class="panel-head">
@@ -75,7 +76,9 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
       <section class="map-panel" aria-label="Peta lokasi bengkel">
         <div id="map" data-map="discovery" role="region" aria-label="Peta bengkel terverifikasi"></div>
         <button type="button" class="map-locate" data-action="locate" aria-label="Cari di sekitar saya">${LOCATE_ICON}</button>
+        ${appBanner("float")}${appBanner("card")}
       </section>
+      ${ads ? `<template id="ad-row">${adSlot("li")}</template>` : ""}
       <noscript><p class="alert">Peta memerlukan JavaScript. Aktifkan JavaScript, atau <a href="/daftar">cari lewat Daftar bengkel</a>.</p></noscript>
     </div>`;
   return layout({ title: "Peta", active: "home", maps: true, bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
@@ -84,6 +87,7 @@ export function homePage(session: { email: string | null; admin: boolean } = { e
 export function workshopDetailPage(
   w: Workshop | null,
   session: { email: string | null; admin: boolean } = { email: null, admin: false },
+  ads = false,
 ): string {
   if (!w) {
     return layout(
@@ -145,6 +149,7 @@ export function workshopDetailPage(
         ${data ? `<dl class="detail-data">${data}</dl>` : ""}
         <div class="contact-links aksi action-bar">${actions}</div>
         <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress></div>
+        ${ads ? adSlot() : ""}
       </div>
       ${point ? `<div class="detail-map" data-map="detail" data-id="${esc(w.id)}"${at} role="region" aria-label="Peta lokasi ${esc(w.name)}"></div>` : ""}
     </div>`;
@@ -322,7 +327,7 @@ function listRow(w: Workshop, near: boolean): string {
 }
 
 /** The part of /daftar that typing, filters and location replace. */
-export function daftarResults(list: ListFilter, result: ListResult): string {
+export function daftarResults(list: ListFilter, result: ListResult, ads = false): string {
   const open = (flags = "") => `<div class="daftar-list"${flags} data-summary="${esc(listSummary(result))}">`;
   if (result === "failed") return `${open()}</div>`;
   if (!result) {
@@ -334,14 +339,14 @@ export function daftarResults(list: ListFilter, result: ListResult): string {
     ? "Tidak ada yang cocok dengan filter ini. Matikan filter untuk melihat yang lain."
     : q ? `Tidak ada bengkel yang cocok dengan “${esc(q)}”.` : "Belum ada bengkel tercatat.";
   return `${open(`${list.near ? " data-near" : ""}${more ? " data-more" : ""}`)}
-    ${rows.length ? `<ul class="daftar-rows">${rows.map((w) => listRow(w, !!list.near)).join("")}</ul>` : `<div class="list-empty"><h2>Belum tercatat</h2><p>${why}</p></div>`}
+    ${rows.length ? `<ul class="daftar-rows">${rows.map((w, i) => listRow(w, !!list.near) + (ads && i === 5 ? adSlot("li") : "")).join("")}</ul>` : `<div class="list-empty"><h2>Belum tercatat</h2><p>${why}</p></div>`}
     ${q ? `<div class="daftar-place"><button type="button" class="suggest-row" data-action="search-place">${PIN_ICON}<span>Cari “${esc(q)}” sebagai alamat atau kota</span></button><p id="suggest-note" class="suggest-note" role="status"></p></div>` : ""}
     <div class="daftar-end"><span>Ada yang belum tercatat?</span><a class="btn" data-variant="outline" href="/submit${q && !rows.length ? `?name=${encodeURIComponent(q)}` : ""}" ${BOOST}>Tambah bengkel</a></div>
     ${list.near && rows.length ? `<p class="daftar-note">Jarak garis lurus.</p>` : ""}
   </div>`;
 }
 
-export function daftarPage(list: ListFilter, result: ListResult, session: PageSession): string {
+export function daftarPage(list: ListFilter, result: ListResult, session: PageSession, ads = false): string {
   const q = list.q ?? "";
   const on = [list.phone && "telepon", list.hours && "jam"].filter((v): v is string => !!v);
   // Without JavaScript each chip submits the set of filters with itself switched over.
@@ -371,7 +376,7 @@ export function daftarPage(list: ListFilter, result: ListResult, session: PageSe
         ${q ? `<input type="hidden" name="q" value="${esc(q)}" />` : ""}
         ${chip("telepon", "Bisa ditelepon")}${chip("jam", "Ada jam buka")}
       </form>
-      <div id="daftar-results">${daftarResults(list, result)}</div>
+      <div id="daftar-results">${daftarResults(list, result, ads)}</div>
       <a class="fab" href="/submit" aria-label="Tambah bengkel" ${BOOST}>${PLUS_ICON}Tambah</a>
     </div>`;
   return layout({ title: "Daftar bengkel", active: "daftar", admin: session.admin, user: session.email ?? undefined, canonical: `${SITE_URL}/daftar`, bodyClass: "flex min-h-screen flex-col" }, body);

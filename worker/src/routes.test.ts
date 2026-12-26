@@ -628,6 +628,14 @@ describe("installable web routes", () => {
     for (const bad of ["51.5,-0.1", "abc", "-6.2"]) await app.request(`/daftar/hasil?dekat=${bad}`, {}, env);
     expect(d1.listPublishedD1).not.toHaveBeenCalled();
   });
+  it("puts ad slots on the list only while ADS_ENABLED is 1", async () => {
+    const row = { id: UUID, name: "Ban Jaya", lat: -6.25, lon: 106.79, verified: 1 };
+    vi.mocked(d1.listPublishedD1).mockResolvedValue(Array.from({ length: 7 }, () => row) as unknown as d1.WorkshopRowD1[]);
+    for (const [ADS_ENABLED, slots] of [[undefined, 0], ["0", 0], ["1", 1]] as const) {
+      const html = await (await app.request("/daftar/hasil?q=Jaya", {}, { ...env, ADS_ENABLED })).text();
+      expect(html.match(/class="ad-slot"/g)?.length ?? 0, String(ADS_ENABLED)).toBe(slots);
+    }
+  });
   it("keeps Profil behind a sign-in that comes back to it", async () => {
     vi.mocked(d1.getSessionUser).mockResolvedValue(null);
     const anonymous = await app.request("/profil", {}, env);

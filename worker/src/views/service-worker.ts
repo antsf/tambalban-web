@@ -8,7 +8,7 @@ const PRECACHE = ["/offline", "/tailwind.css", "/vendor/basecoat/1.0.2/basecoat.
 export function serviceWorkerSource(build: string): string {
   return `const CACHE = ${JSON.stringify(`tambalban-${build}`)};
 const PRECACHE = ${JSON.stringify(PRECACHE)};
-const STATIC = /^\\/(tailwind\\.css|ui\\.js|manifest\\.webmanifest|icon[\\w-]*\\.(svg|png)|apple-touch-icon\\.png|google-play-badge-id\\.png|fonts\\/|vendor\\/)/;
+const STATIC = /^\\/(tailwind\\.css|ui\\.js|manifest\\.webmanifest|icon[\\w-]*\\.(svg|png)|apple-touch-icon\\.png|google-play-badge-id\\.png|play-qr\\.svg|fonts\\/|vendor\\/)/;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(PRECACHE.map(url => new Request(url, { cache: 'reload' })))));

@@ -1,7 +1,7 @@
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import { esc } from "./escape";
-import { BOOST, bottomNav, navLink, notice, playBadge } from "./components";
+import { BOOST, bottomNav, footerApp, navLink, notice, playBadge } from "./components";
 export { esc } from "./escape";
 export { field, checkbox } from "./components";
 
@@ -85,6 +85,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   const main = `<main id="main" tabindex="-1"${privatePage ? ' hx-history="false"' : ""} class="${noContainer ? "" : "page-container"}">${body}</main>`;
   const footer = `
     <footer class="site-footer">
+      ${opts.adminShell || active === "admin-login" ? "" : footerApp()}
       <span>Data: OpenStreetMap © kontributor (ODbL) & pengguna.</span><span>Hubungi bengkel untuk memastikan layanan dan jam buka.</span>
       ${adminEntry ? `<a href="/admin" class="footer-admin" ${BOOST}>Halaman admin</a>` : ""}
       <span class="site-version">${esc(VERSION_LABEL)}</span>
