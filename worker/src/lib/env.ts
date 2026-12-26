@@ -4,8 +4,9 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   ADMIN_PASSWORD: string;
   ADMIN_SESSION_SECRET: string;
-  /** Password-reset mail (resend.com). Unset hides "Lupa password?". */
-  RESEND_API_KEY?: string;
+  /** Password-reset mail goes out through this Gmail account. Either one unset hides "Lupa password?". */
+  GMAIL_USER?: string;
+  GMAIL_APP_PASSWORD?: string;
   NOMINATIM_USER_AGENT?: string;
   /** "1" shows the labelled ad slots. Off otherwise: no ad script and no CSP change come with it. */
   ADS_ENABLED?: string;

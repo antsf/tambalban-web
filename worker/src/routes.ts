@@ -9,7 +9,7 @@ import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
-import { readResetToken, sendResetMail } from "./lib/password-reset";
+import { readResetToken, resetEnabled, sendResetMail } from "./lib/password-reset";
 import { areaFrom } from "./lib/area";
 import { securityHeaders } from "./lib/security";
 import {
@@ -130,11 +130,11 @@ app.get("/login", async (c) => {
   if (s.email) return c.redirect(returnTo(c.req.query("next")));
   const flash = c.req.query("registered") === "1" ? successToast("Akun dibuat. Cek email untuk konfirmasi, lalu masuk.")
     : c.req.query("reset") === "1" ? successToast("Password diganti. Masuk dengan password barumu.") : "";
-  return c.html(loginPage(flash, { email: null, admin: s.admin }, asNext(c.req.query("next")), Boolean(c.env.RESEND_API_KEY)));
+  return c.html(loginPage(flash, { email: null, admin: s.admin }, asNext(c.req.query("next")), resetEnabled(c.env)));
 });
 
 app.get("/lupa-password", async (c) => {
-  if (!c.env.RESEND_API_KEY) return c.notFound();
+  if (!resetEnabled(c.env)) return c.notFound();
   const s = await getSession(c);
   return c.html(forgotPasswordPage({ email: s.email, admin: s.admin }));
 });
@@ -502,11 +502,11 @@ app.post("/api/auth/login", async (c) => {
  *
  * @body { email }
  * @returns 200 - HTML toast
- * @returns 404 - mail is not set up (no RESEND_API_KEY)
- * @sideeffect Sends one mail through Resend when the account exists
+ * @returns 404 - mail is not set up (no GMAIL_USER / GMAIL_APP_PASSWORD)
+ * @sideeffect Sends one mail through Gmail SMTP when the account exists
  */
 app.post("/api/auth/forgot", async (c) => {
-  if (!c.env.RESEND_API_KEY) return c.notFound();
+  if (!resetEnabled(c.env)) return c.notFound();
   if (!rateLimit(`forgot:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak percobaan. Coba lagi sebentar."), 429);
   const body = await c.req.json().catch(() => null);
   const parsed = loginSchema.pick({ email: true }).safeParse(body);

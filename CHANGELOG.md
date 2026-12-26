@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - *Lupa password?* on *Masuk*: a link mailed to the account's address sets a new password (30 minutes,
   one use) and signs the account out everywhere. It also works for Supabase-era accounts and for the
-  Android app's sign-in. Hidden until the `RESEND_API_KEY` secret is set.
+  Android app's sign-in. The mail goes out through a Gmail account; hidden until the `GMAIL_USER` and
+  `GMAIL_APP_PASSWORD` secrets are set.
 - An invitation to the Android app on the map screen: on Android phones a floating banner at first,
   then a thin bar above the map once there are results; on desktop a card with a QR code, and the code
   again in the footer. A closed banner stays closed for 30 days. Phones that are not Android and the
