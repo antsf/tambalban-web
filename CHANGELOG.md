@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Suggest a change to a published workshop (*Bantu lengkapi*, *Usulkan perubahan*, *Tambah foto*):
+  name, address, phone, WhatsApp, hours, services and photo, sent after sign-in. Admins see each field
+  beside the current value and apply the ticked ones or reject with a reason; Profil shows the result.
+  **Needs D1 migration `0004_change_requests.sql` applied before deploying.**
 - *Lupa password?* on *Masuk*: a link mailed to the account's address sets a new password (30 minutes,
   one use) and signs the account out everywhere. It also works for Supabase-era accounts and for the
   Android app's sign-in. The mail goes out through a Gmail account; hidden until the `GMAIL_USER` and

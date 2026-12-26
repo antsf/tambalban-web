@@ -315,6 +315,15 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 .review-data > div { display: flex; gap: 12px; padding: 11px 0; border-top: var(--line-row); }
 .review-data dt { flex: 0 0 92px; color: var(--muted-foreground); }
 .review-data dd { min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.change-note { margin: 0; overflow-wrap: anywhere; }
+.change-list { min-width: 0; margin: 0; padding: 0; border: 0; }
+.change-list legend { font-weight: 700; }
+.change-list ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.change-list li { padding: var(--space-2) 0 var(--space-3); border-top: var(--line-row); }
+.change-list dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin: 0; }
+.change-list dt { color: var(--muted-foreground); font-size: .875rem; }
+.change-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.change-list img { display: block; width: 100%; max-width: 240px; aspect-ratio: 4 / 3; border-radius: var(--radius-thumb); object-fit: cover; }
 /* The decision buttons stay in reach while the panel scrolls. */
 .review-foot, form.review > .review-actions { position: sticky; bottom: 0; z-index: 20; margin: 0 -24px -24px; padding: 16px 24px; border-top: var(--line); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--color-bg-surface); }
 .review-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -423,6 +432,8 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .kiriman-name { min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .kiriman a .kiriman-name { text-decoration: underline; text-underline-offset: 4px; }
 .kiriman > p { margin: var(--space-2) 0 var(--space-3); color: var(--color-text-secondary); }
+.kiriman small { display: block; color: var(--color-text-secondary); font-size: .875rem; font-weight: 400; }
+.kiriman-reason { flex-basis: 100%; overflow-wrap: anywhere; color: var(--color-text-secondary); }
 
 /* ---------- add a workshop (design-system.md "Add a workshop"): form beside the map ---------- */
 .add-flow { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); align-items: start; gap: var(--space-6); }
@@ -559,6 +570,17 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .detail-missing progress::-moz-progress-bar { background: var(--ink); }
 .detail-missing.is-complete { border-color: var(--color-border-strong); background: var(--color-bg-surface); color: var(--foreground); }
 .detail-map { position: sticky; top: 0; height: calc(100dvh - var(--size-header) - var(--size-line)); min-height: 480px; background: var(--color-bg-map); }
+/* Suggest a change (F5): "Bantu lengkapi" in the gaps box; "Tambah foto" under it, or on the map on a phone. */
+.detail-missing .suggest-link { width: 100%; min-height: 48px; margin-top: var(--space-3); }
+.detail-col > .add-photo { width: 100%; min-height: 48px; margin-top: var(--space-3); }
+.detail-map-wrap { position: sticky; top: 0; align-self: start; }
+.detail-map-wrap > .detail-map { position: relative; top: auto; }
+.map-photo-link { display: none; position: absolute; z-index: 1000; left: var(--space-3); min-height: 44px; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) 0 var(--space-3); border: var(--line); border-radius: var(--radius-lg); background: var(--color-bg-surface); color: var(--ink); font-size: .875rem; font-weight: 700; box-shadow: var(--shadow-overlay); }
+@media (max-width: 959px) {
+  .detail-map-wrap { position: relative; order: -1; align-self: stretch; }
+  .detail-col > .add-photo { display: none; }
+  .map-photo-link { display: inline-flex; bottom: calc(var(--radius-sheet) + var(--space-3)); }
+}
 
 @keyframes notice-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
 @keyframes loading-pulse { from { opacity: .65; } to { opacity: 1; } }

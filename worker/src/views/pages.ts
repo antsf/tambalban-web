@@ -3,6 +3,7 @@ import { BOOST, adSlot, appBanner, backLink, button, icon, notice, pageHeading, 
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import type { ListFilter, OwnSubmissionRow } from "../lib/d1";
+import { sameNumber, type ChangeSet, type OwnChange } from "../lib/changes";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -27,7 +28,8 @@ const CHEVRON_ICON = icon('<path d="m9 5 7 7-7 7"/>');
 const PIN_ICON = icon('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>');
 const PLUS_ICON = icon('<path d="M12 5v14M5 12h14"/>');
 const BACK_ICON = icon('<path d="M15 5l-7 7 7 7"/>', 24);
-const CAMERA_ICON = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 28);
+const CAMERA = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
+const CAMERA_ICON = icon(CAMERA, 28);
 const ADD_ICON = icon('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>');
 const DOWNLOAD_ICON = icon('<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>');
 const SHIELD_ICON = icon('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>');
@@ -135,8 +137,11 @@ export function workshopDetailPage(
   ].join("");
   const at = point ? ` data-lat="${w.lat}" data-lon="${w.lon}"` : "";
 
-  // M4 (change_requests) adds "Bantu lengkapi" inside .detail-missing, "Tambah foto" over the photo or map,
-  // and "Laporkan tutup atau lokasi salah" after the box. None of them is shown until then.
+  // "Laporkan tutup atau lokasi salah" arrives with those kinds of change request (F5).
+  const suggest = `/workshops/${esc(w.id)}/usul`;
+  // In the column on a wide screen, over the map on a phone: CSS shows one of the two.
+  const addPhoto = (attrs: string) => `<a ${attrs} href="${suggest}#foto" ${BOOST}>${icon(CAMERA, 20)}Tambah foto</a>`;
+  const map = point ? `<div class="detail-map" data-map="detail" data-id="${esc(w.id)}"${at} role="region" aria-label="Peta lokasi ${esc(w.name)}"></div>` : "";
   const body = `
     <div class="detail-page${photo ? " has-photo" : ""}"${at}>
       <div class="detail-col">
@@ -148,10 +153,11 @@ export function workshopDetailPage(
         </header>
         ${data ? `<dl class="detail-data">${data}</dl>` : ""}
         <div class="contact-links aksi action-bar">${actions}</div>
-        <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress></div>
+        <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress><a class="btn suggest-link" data-variant="outline" href="${suggest}" ${BOOST}>${gaps.length ? "Bantu lengkapi" : "Usulkan perubahan"}</a></div>
+        ${photo ? "" : addPhoto('class="btn add-photo" data-variant="outline"')}
         ${ads ? adSlot() : ""}
       </div>
-      ${point ? `<div class="detail-map" data-map="detail" data-id="${esc(w.id)}"${at} role="region" aria-label="Peta lokasi ${esc(w.name)}"></div>` : ""}
+      ${photo || !map ? map : `<div class="detail-map-wrap">${map}${addPhoto('class="map-photo-link"')}</div>`}
     </div>`;
 
   const jsonLd = [
@@ -183,8 +189,8 @@ export function workshopDetailPage(
   return layout({ title: w.name, active: "detail", maps: point, admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col", canonical: `${SITE_URL}/workshops/${w.id}`, jsonLd }, body);
 }
 
-/** `flash` is a finished notice. `next` is only ever "/profil": the routes accept nothing else. */
-export function loginPage(flash = "", session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil", canReset = false): string {
+/** `flash` is a finished notice. `next` is validated by the routes: Profil or a suggestion form. */
+export function loginPage(flash = "", session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: string, canReset = false): string {
   const body = `
     <div class="auth-page">
       ${backLink()}
@@ -193,12 +199,12 @@ export function loginPage(flash = "", session: { email: string | null; admin: bo
       <form hx-post="/api/auth/login" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
         ${field("password", "Password", "", { type: "password", required: true, autocomplete: "current-password" })}
-        ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
+        ${next ? `<input type="hidden" name="next" value="${esc(next)}" />` : ""}
         ${button("Masuk", { type: "submit", className: "full-width" })}
       </form>
       ${canReset ? `<p class="mt-4 text-center text-sm"><a href="/lupa-password" class="font-medium text-brand-primary underline">Lupa password?</a></p>` : ""}
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Belum punya akun?
-        <a href="/register${next ? `?next=${next}` : ""}" class="font-medium text-brand-primary underline">Daftar</a></p>
+        <a href="/register${next ? `?next=${esc(next)}` : ""}" class="font-medium text-brand-primary underline">Daftar</a></p>
     </div>`;
   return layout({ title: "Masuk", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
@@ -235,7 +241,7 @@ export function resetPasswordPage(token: string | null, session: { email: string
   return layout({ title: "Password baru", active: "login", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
 
-export function registerPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil"): string {
+export function registerPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: string): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="auth-page">
@@ -245,11 +251,11 @@ export function registerPage(error?: string, session: { email: string | null; ad
       <form hx-post="/api/auth/register" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
         ${field("password", "Password", "", { type: "password", required: true, hint: "Minimal 8 karakter.", autocomplete: "new-password" })}
-        ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
+        ${next ? `<input type="hidden" name="next" value="${esc(next)}" />` : ""}
         ${button("Daftar", { type: "submit", className: "full-width" })}
       </form>
       <p class="mt-4 text-center text-sm text-brand-textSecondary">Sudah punya akun?
-        <a href="/login${next ? `?next=${next}` : ""}" class="font-medium text-brand-primary underline">Masuk</a></p>
+        <a href="/login${next ? `?next=${esc(next)}` : ""}" class="font-medium text-brand-primary underline">Masuk</a></p>
     </div>`;
   return layout({ title: "Daftar", active: "register", bodyClass: "flex min-h-screen flex-col", admin: session.admin, user: session.email ?? undefined }, body);
 }
@@ -339,6 +345,45 @@ export function submitPage(loggedInEmail: string | null, isAdmin = false, error?
 
 type PageSession = { email: string | null; admin: boolean };
 
+/** "Lengkapi atau perbarui data" (F5): what is published, under the sender's own waiting request. */
+export function changePage(w: Workshop, pending: { changes: ChangeSet; note: string | null } | null, session: PageSession): string {
+  const waiting = pending?.changes ?? {};
+  const value = (key: "name" | "address" | "phone" | "whatsapp" | "opening_hours") => (key in waiting ? waiting[key] : w[key]) ?? "";
+  const services = waiting.services ?? SERVICE_LABELS.map(([key]) => key).filter((key) => w[key]);
+  const body = `
+    <div class="auth-page">
+      ${backLink(`/workshops/${w.id}`)}
+      ${pageHeading("Usulkan perubahan", w.name)}
+      ${pending ? notice("Usulanmu sebelumnya masih menunggu diperiksa. Kalau kamu kirim lagi, yang baru menggantikannya.", "success") : ""}
+      <form hx-post="/api/workshops/${esc(w.id)}/changes" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]" class="card form-card">
+        ${field("name", "Nama bengkel", value("name"), { required: true, autocomplete: "off" })}
+        ${field("address", "Alamat", value("address"), { autocomplete: "off" })}
+        <div>
+          ${field("phone", "Telepon", value("phone"), { type: "tel", placeholder: "08xx", autocomplete: "off" })}
+          ${checkbox("phone_is_whatsapp", "Nomor ini juga WhatsApp", sameNumber(value("whatsapp"), value("phone")))}
+        </div>
+        ${field("opening_hours", "Jam buka", value("opening_hours"), { placeholder: "Contoh: 07.00–21.00 atau 24 jam" })}
+        <fieldset class="add-services"><legend>Layanan</legend><div>${SERVICE_LABELS.map(([key, label]) => checkbox(key, label, services.includes(key))).join("")}</div></fieldset>
+        <div class="field" id="foto">
+          <span class="label">Foto baru <span class="optional">(opsional)</span></span>
+          <label class="photo-drop">
+            <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" />
+            ${CAMERA_ICON}<span><strong>Pilih foto</strong><span>Foto dari seberang jalan supaya mudah dikenali</span></span>
+          </label>
+          <p id="photo-status" role="status" class="field-hint">${waiting.image_url ? "Foto dari usulan sebelumnya ikut dikirim." : ""}</p>
+          <input type="hidden" id="image_url" name="image_url" value="${esc(waiting.image_url ?? "")}" />
+        </div>
+        <div class="field">
+          <label class="label" for="note">Catatan untuk admin <span class="optional">(opsional)</span></label>
+          <textarea id="note" name="note" class="textarea" rows="3" maxlength="500">${esc(pending?.note ?? "")}</textarea>
+        </div>
+        <p class="field-hint">Hanya yang kamu ubah yang dikirim. Admin memeriksanya sebelum tampil.</p>
+        ${button("Kirim usulan", { type: "submit", className: "full-width" })}
+      </form>
+    </div>`;
+  return layout({ title: "Usulkan perubahan", active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
 /** What /daftar found; `null` means nothing was asked yet (no word, point or filter). */
 export type ListResult = { rows: Workshop[]; more: boolean } | "failed" | null;
 
@@ -414,7 +459,11 @@ export function daftarPage(list: ListFilter, result: ListResult, session: PageSe
 }
 
 /** Signed-in contributors only. `submissions` is null when they could not be read. */
-export function profilPage(user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean, submissions: OwnSubmissionRow[] | null = [], justSent = false): string {
+export function profilPage(
+  user: { email: string; full_name: string | null; username: string | null }, isAdmin: boolean,
+  submissions: OwnSubmissionRow[] | null = [], justSent = false,
+  suggestions: OwnChange[] | null = [], justSuggested = false,
+): string {
   const name = user.full_name?.trim() || user.username?.trim() || "";
   const row = (w: OwnSubmissionRow) => {
     const [tone, label] = w.verified ? [" is-live", "Sudah tayang"] : w.verified_at ? [" is-off", "Tidak tayang"] : ["", "Sedang ditinjau"];
@@ -422,9 +471,24 @@ export function profilPage(user: { email: string; full_name: string | null; user
     // Only a published workshop has a public page, so only its row is a link.
     return w.verified ? `<li><a href="/workshops/${esc(w.id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
   };
-  const mine = submissions === null ? "<p>Kiriman belum bisa dimuat. Coba muat ulang halaman.</p>"
-    : submissions.length ? `<ul>${submissions.map(row).join("")}</ul>`
-    : "<p>Belum ada kiriman. Bengkel yang kamu tambahkan muncul di sini.</p>";
+  const DECISIONS: Record<string, [string, string]> = {
+    pending: ["", "Sedang ditinjau"], applied: [" is-live", "Diterapkan"],
+    partially_applied: [" is-live", "Diterapkan sebagian"], rejected: [" is-off", "Ditolak"],
+  };
+  const suggestion = (change: OwnChange) => {
+    const [tone, label] = DECISIONS[change.status] ?? DECISIONS.pending!;
+    const reason = change.status === "rejected" && change.decision_note ? `<span class="kiriman-reason">Alasan: ${esc(change.decision_note)}</span>` : "";
+    const inside = `<span class="kiriman-name">${esc(change.name)}<small>Usulan perubahan</small></span><span class="status${tone}">${label}</span>${reason}`;
+    return change.verified ? `<li><a href="/workshops/${esc(change.workshop_id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
+  };
+  // One list, newest first: added workshops and suggested changes.
+  const rows = [
+    ...(submissions ?? []).map((w) => [w.created_at ?? "", row(w)] as const),
+    ...(suggestions ?? []).map((change) => [change.created_at, suggestion(change)] as const),
+  ].sort(([a], [b]) => b.localeCompare(a)).map(([, html]) => html).join("");
+  const failed = submissions === null || suggestions === null;
+  const mine = (rows ? `<ul>${rows}</ul>` : failed ? "" : "<p>Belum ada kiriman. Bengkel yang kamu tambahkan muncul di sini.</p>")
+    + (failed ? "<p>Kiriman belum bisa dimuat. Coba muat ulang halaman.</p>" : "");
   const chevron = `<span class="profil-next" aria-hidden="true">›</span>`;
   const body = `
     <div class="profil-page">
@@ -433,6 +497,7 @@ export function profilPage(user: { email: string; full_name: string | null; user
         <div><h1>${esc(name || "Profil")}</h1><p>${esc(user.email)}</p></div>
       </header>
       ${justSent ? notice("Terima kasih. Admin akan memeriksa sebelum tampil di peta.", "success") : ""}
+      ${justSuggested ? notice("Terima kasih. Usulanmu akan diperiksa admin.", "success") : ""}
       <section class="kiriman" aria-labelledby="kiriman-title"><h2 id="kiriman-title">Kiriman saya</h2>${mine}</section>
       <ul class="profil-menu">
         <li><a href="/submit" ${BOOST}>${ADD_ICON}Tambah bengkel${chevron}</a></li>

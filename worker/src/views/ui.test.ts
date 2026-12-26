@@ -314,6 +314,22 @@ describe("swap/history/Leaflet lifecycle", () => {
     expect(image.value).toBe('/images/workshops/qa.webp'); expect(status.textContent).toBe('Foto diunggah.');
     h.window.TambalBanUI.dispose();
   });
+  it("uploads the photo of a suggested change too, and holds that form until it is up", async () => {
+    const h = clientHarness();
+    const form = { ...h.node('change-form'), elements: [], matches: () => false, closest: () => null }; // not the add form
+    const image = h.node('image_url'); const status = h.node('photo-status'); const toast = h.node('toast');
+    h.nodes.set('image_url', image); h.nodes.set('photo-status', status); h.nodes.set('toast', toast);
+    h.event('change', { elt: { id: 'photo', files: [{ name: 'qa.png' }], isConnected: true, closest() { return form; }, matches() { return false; } } });
+    expect(h.state.requests.map((r: { url: string }) => r.url)).toEqual(['/api/upload']);
+    let held = false;
+    h.event('htmx:beforeRequest', { elt: form, xhr: {} }, { preventDefault: () => { held = true; } });
+    expect(held).toBe(true);
+    expect(toast.innerHTML).toContain('Foto masih diunggah');
+    h.state.requests[0].resolve({ ok: true, json: async () => ({ url: '/images/workshops/qa.webp' }) });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(image.value).toBe('/images/workshops/qa.webp');
+    h.window.TambalBanUI.dispose();
+  });
   function paginationHarness() {
     const h = clientHarness();
     const list = h.node('data-list'); list.dataset.limit = '20';
@@ -721,7 +737,12 @@ describe("workshop page", () => {
     expect(html).not.toContain('class="bottom-nav"');
     expect(html).toMatch(/<a class="contact-link utama"[^>]*maps\/dir[^>]*>(<svg[\s\S]*?<\/svg>)?Tunjukkan rute<\/a>/);
     expect(html).not.toContain("tel:");
-    for (const later of ["Bantu lengkapi", "Tambah foto", "Laporkan"]) expect(html).not.toContain(later);
+    // F5: the design's two ways in. Reporting a closed workshop or a wrong pin is a later kind of request.
+    expect(html).toMatch(/Belum ada data[\s\S]*<a class="btn suggest-link" data-variant="outline" href="\/workshops\/[^"]+\/usul"[^>]*>Bantu lengkapi<\/a><\/div>/);
+    // "Tambah foto" sits on the map on a phone and in the column on a wide screen; CSS shows one of the two.
+    expect(html).toMatch(/<a class="map-photo-link" href="\/workshops\/[^"]+\/usul#foto"/);
+    expect(html).toMatch(/Bantu lengkapi<\/a><\/div>\s*<a class="btn add-photo" data-variant="outline" href="\/workshops\/[^"]+\/usul#foto"/);
+    expect(html).not.toContain("Laporkan");
   });
   it("makes Telepon the one yellow action, with WhatsApp in international form", () => {
     const html = workshopDetailPage({ ...bare, source: "user", phone: "0812 3456", whatsapp: "0813-999", address: "Jalan Radio Dalam", city: "Jakarta Selatan", opening_hours: "24 jam", motorcycle_tyres: true });
@@ -754,7 +775,10 @@ describe("workshop page", () => {
   });
   it("shows how much of the six details is filled, with a bar only for the eyes", () => {
     const full = workshopDetailPage({ ...bare, address: "Jalan Radio Dalam", phone: "0812", whatsapp: "0813", opening_hours: "24 jam", motorcycle_tyres: true, image_url: "/images/workshops/a.webp" });
-    expect(full).toContain('<div class="detail-missing is-complete"><p><strong>Data terisi 6 dari 6.</strong></p><progress max="6" value="6" aria-hidden="true"></progress></div>');
+    expect(full).toContain('<div class="detail-missing is-complete"><p><strong>Data terisi 6 dari 6.</strong></p><progress max="6" value="6" aria-hidden="true"></progress><a class="btn suggest-link"');
+    expect(full).toMatch(/>Usulkan perubahan<\/a><\/div>/);
+    expect(full).not.toContain("map-photo-link"); // it has a photo already
+    expect(full).not.toContain("add-photo");
     expect(full).not.toContain("Belum ada data");
     expect(workshopDetailPage(bare)).toContain('<progress max="6" value="0" aria-hidden="true">');
   });
@@ -1375,3 +1399,47 @@ describe("password fields", () => {
     expect([input.type, attrs["aria-pressed"], button.textContent]).toEqual(["password", "false", "icons"]);
   });
 });
+
+describe("suggested changes in the views (F5)", () => {
+  const change = {
+    id: "77777777-7777-4777-8777-000000000001", sender_email: "a@x.test", note: "<b>buka</b>", created_at: "2025-01-01T00:00:00.000Z",
+    changes: { phone: "0899", opening_hours: null, services: ["car_tyres" as const] },
+    workshop: { ...submission, verified: true, phone: "0811", opening_hours: "24 jam" },
+  };
+
+  it("queues a change with the new submissions, oldest first, beside what is published", () => {
+    const html = adminQueuePage([submission], { suggestions: [change] }, NOW);
+    expect(html).toContain("2 menunggu, terlama dulu");
+    expect(html.indexOf(`data-id="${change.id}"`)).toBeLessThan(html.indexOf(`data-id="${submission.id}"`));
+    expect(html).toContain(`hx-post="/api/admin/changes/${change.id}/apply?next=${submission.id}"`);
+    expect(html).toContain(`hx-post="/api/admin/changes/${change.id}/reject?next=${submission.id}"`);
+    for (const field of ["phone", "opening_hours", "services"]) expect(html).toContain(`name="apply_${field}" value="true" checked`);
+    expect(html).not.toContain('name="apply_name"'); // only what was proposed
+    expect(html).toMatch(/Sekarang<\/dt><dd>0811<\/dd>[\s\S]*Usulan<\/dt><dd>0899<\/dd>/);
+    expect(html).toMatch(/Sekarang<\/dt><dd>24 jam<\/dd>[\s\S]*Usulan<\/dt><dd><span class="no-data">Kosong<\/span>/);
+    expect(html).toContain("&lt;b&gt;buka&lt;/b&gt;");
+    expect(html.match(/data-variant="primary"/g)).toHaveLength(1); // one yellow action
+  });
+
+  it("leaves changes out of selecting several, and says so when they could not be loaded", () => {
+    const selecting = adminQueuePage([submission], { selecting: true, suggestions: [change] }, NOW);
+    expect(selecting).toContain("1 menunggu");
+    expect(selecting).not.toContain(change.id);
+    const failed = adminQueuePage([submission], { suggestions: null }, NOW);
+    expect(failed).toContain("Usulan perubahan belum bisa dimuat");
+    expect(failed).toContain(`data-id="${submission.id}"`);
+  });
+
+  it("lists a contributor's requests with the decision, newest first among their submissions", () => {
+    const user = { email: "a@x.test", full_name: null, username: null };
+    const own = (over: object) => ({ id: "1", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });
+    const html = profilPage(user, false, [{ id: "s-1", name: "Kiriman lama", verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z" }], false, [
+      own({ status: "rejected", decision_note: "Nomor <salah>", created_at: "2025-12-01T00:00:00.000Z" }),
+      own({ status: "partially_applied" }),
+    ], true);
+    expect(html).toMatch(/Diterapkan sebagian[\s\S]*Kiriman lama[\s\S]*Ditolak[\s\S]*Alasan: Nomor &lt;salah&gt;/);
+    expect(html).toContain('href="/workshops/w-1"');
+    expect(html).toContain("Usulanmu akan diperiksa admin");
+  });
+});
+

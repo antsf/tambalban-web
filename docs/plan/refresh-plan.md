@@ -89,13 +89,15 @@ performance budget met on Fast 4G. Release 0.4.0.
 
 ## M4 · Suggest a change (M) · F5
 
-- [ ] Migration: `change_requests`.
+- [x] Migration: `change_requests` (with `audit_log`, so applied changes keep the old values from the start).
 - [ ] `POST /api/v2/workshops/:id/changes`, `GET /api/v2/me/changes` with validation per kind, rate limits.
-- [ ] Web form (kind picker, prefilled fields, pin drag, duplicate picker, photo).
-- [ ] *Kiriman saya* page showing status and rejection reasons.
+      They arrive with the Android screen; the web uses `/api/workshops/:id/changes`.
+- [ ] Web form: *fill or update data* with photo is built. Pin, closed and duplicate are not.
+- [x] *Kiriman saya* (on Profil) showing status and rejection reasons.
 - [ ] Android issue for the same flow in the app.
 
-Done when: flow 4 passes the definition of done; requests appear for admins (read-only until M5).
+Done when: flow 4 passes the definition of done; admins apply or reject data updates in the queue (not
+read-only, so that suggestions are of use before M5).
 Release 0.5.0.
 
 ## M5a · Admin accounts (S) · F12

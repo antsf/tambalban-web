@@ -569,11 +569,69 @@ Admin-only. Same contract as bulk publish, but deletes the given rows.
 
 ---
 
+### POST /api/workshops/:id/changes
+
+Contributor-only. Suggests a change to a published workshop (F5, *Lengkapi atau perbarui data*). Used by
+the form at `/workshops/:id/usul`; the public data does not change until an admin applies it.
+
+**Rate limit:** 5 requests / 60 seconds / IP.
+
+**Request Body:** JSON with any of `name` (required, 2-200 chars), `address`, `phone`, `opening_hours`,
+`image_url`, the eight service booleans, `phone_is_whatsapp` and `note` (up to 500 chars).
+
+- Only what differs from the published workshop is stored; an emptied field proposes removing it.
+- `phone_is_whatsapp` ticked proposes the phone number as WhatsApp; unticked removes a WhatsApp number
+  that was the same as the phone.
+- `image_url` must be a photo returned by `POST /api/upload`.
+- One open request per user per workshop: a new one replaces the old one.
+
+**Response:** 200, HTML success toast, `HX-Redirect: /profil?usulan=1`.
+
+**Error Responses:**
+| Status | Reason |
+|---|---|
+| 400 | Invalid input or ID, a photo this site did not store, or *"Belum ada yang diubah."* |
+| 401 | No contributor session |
+| 404 | No published workshop with this ID |
+| 429 | Rate limit |
+| 502 | Storage failed (message is opaque) |
+
+---
+
+### POST /api/admin/changes/:id/apply
+
+Admin-only. Writes the ticked fields of a change request to the workshop. In one batch it updates
+`tambal_ban`, records the old values in `audit_log`, and marks the request `applied`, or
+`partially_applied` when something was left unticked.
+
+**Request Body:** JSON with `apply_<field>` for each ticked field: `name`, `address`, `phone`,
+`whatsapp`, `opening_hours`, `services`, `image_url`.
+
+**Query Parameter:** `next`, as for publish; the redirect carries `done=applied`.
+
+**Error Responses:**
+| Status | Reason |
+|---|---|
+| 400 | Invalid ID, or nothing ticked |
+| 401 | `{ "error": "Unauthorized" }` |
+| 409 | Already decided, or replaced by a newer request |
+| 502 | Update failed |
+
+---
+
+### POST /api/admin/changes/:id/reject
+
+Admin-only. Closes a change request and leaves the workshop as it was. Body: an optional `reason`
+(cut at 500 characters), shown to the sender on Profil. `next` and errors as for apply (`done=rejected`).
+
+---
+
 ## HTML Pages (not API, served by the same worker)
 
 `/`, `/daftar` (`?q=` words over name, address or area; `saring=telepon,jam`; `dekat=lat,lon`, rounded to
 3 decimals; lists nothing without one of them; 50 rows), `/daftar/hasil` (the rows alone, not cached,
 for the page script), `/profil` (signed in, otherwise
-`/login?next=/profil`), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
+`/login?next=/profil`), `/workshops/:id/usul` (the suggestion form, signed in, otherwise
+`/login?next=/workshops/:id/usul`; 404 unless the workshop is published), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
 `/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
 reading and writing through the API routes documented above. `/sw.js` is the service worker.

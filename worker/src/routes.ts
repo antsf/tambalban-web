@@ -8,12 +8,14 @@ import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
+import * as changes from "./lib/changes";
 import { rateLimit, clientIp } from "./lib/rate-limit";
 import { readResetToken, resetEnabled, sendResetMail } from "./lib/password-reset";
 import { EDGE_CACHE, areaAt, nominatimHeaders, takeTurn } from "./lib/nominatim";
 import { securityHeaders } from "./lib/security";
 import {
   webSubmissionSchema,
+  changeSchema,
   loginSchema,
   geocodeSchema,
   pointSchema,
@@ -28,6 +30,7 @@ import {
 import {
   homePage,
   workshopDetailPage,
+  changePage,
   loginPage,
   registerPage,
   forgotPasswordPage,
@@ -121,9 +124,25 @@ app.get("/workshops/:id", async (c) => {
   }
 });
 
-/** Sign-in can return to Profil; any other value lands on the add form, so there is no open redirect. */
-const returnTo = (next: unknown) => (next === "/profil" ? "/profil" : "/submit");
-const asNext = (next: unknown) => (next === "/profil" ? "/profil" : undefined);
+app.get("/workshops/:id/usul", async (c) => {
+  const id = moderation.parseId(c.req.param("id"));
+  const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
+  const session = { email: user?.email ?? null, admin };
+  if (!id) return c.html(workshopDetailPage(null, session), 404);
+  if (!user) return c.redirect(`/login?next=/workshops/${id}/usul`);
+  try {
+    const row = await d1.fetchWorkshopByIdD1(c.env, id);
+    if (!row) return c.html(workshopDetailPage(null, session), 404);
+    return c.html(changePage(d1.toWorkshop(row), await changes.pendingChange(c.env, user.id, id), session));
+  } catch {
+    return c.html(workshopDetailPage(null, session), 502);
+  }
+});
+
+/** Sign-in can return to Profil or a suggestion form; any other value lands on the add form, so there is no open redirect. */
+const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul)$/i;
+const asNext = (next: unknown) => (typeof next === "string" && NEXT_PATH.test(next) ? next : undefined);
+const returnTo = (next: unknown) => asNext(next) ?? "/submit";
 
 app.get("/login", async (c) => {
   const s = await getSession(c);
@@ -198,8 +217,11 @@ app.get("/profil", async (c) => {
   const user = await getD1SessionUser(c);
   if (!user) return c.redirect("/login?next=/profil");
   // The id comes from the session only. A failed read shows on the page instead of taking the menu down with it.
-  const submissions = await d1.fetchOwnSubmissionsD1(c.env, user.id).catch(() => null);
-  return c.html(profilPage(user, await requireAdmin(c), submissions, c.req.query("submitted") === "1"));
+  const [submissions, suggestions] = await Promise.all([
+    d1.fetchOwnSubmissionsD1(c.env, user.id).catch(() => null),
+    changes.ownChanges(c.env, user.id).catch(() => null),
+  ]);
+  return c.html(profilPage(user, await requireAdmin(c), submissions, c.req.query("submitted") === "1", suggestions, c.req.query("usulan") === "1"));
 });
 
 // ---------- installable web app ----------
@@ -222,8 +244,9 @@ app.get("/admin/login", async (c) => {
 app.get("/admin", async (c) => {
   if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   try {
-    const items = await moderation.reviewQueue(c.env);
-    return c.html(adminQueuePage(items, { id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done") }));
+    // A failed read of suggestions (say, before its migration) must not take the submissions down with it.
+    const [items, suggestions] = await Promise.all([moderation.reviewQueue(c.env), changes.pendingChanges(c.env).catch(() => null)]);
+    return c.html(adminQueuePage(items, { id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done"), suggestions }));
   } catch {
     return c.html(errorToast("Gagal memuat antrian."), 500);
   }
@@ -657,6 +680,45 @@ app.post("/api/submissions", async (c) => {
   return c.html(successToast("Kiriman diterima. Menunggu peninjauan admin."));
 });
 
+// ---------- change requests (F5) ----------
+
+/**
+ * POST /api/workshops/:id/changes
+ *
+ * Signed-in contributors, 5 a minute per address. Keeps only what differs from the published workshop and
+ * waits for an admin; a second request for the same workshop replaces the first.
+ *
+ * @body changeSchema - the add form's fields without the pin, plus note
+ * @returns 200 - HTML toast + HX-Redirect: /profil?usulan=1
+ * @returns 400 - HTML error toast - invalid input, a photo this site did not store, or nothing changed
+ * @returns 401 - HTML error toast - not signed in
+ * @returns 404 - HTML error toast - no such published workshop
+ * @returns 429 - HTML error toast - rate limit
+ * @returns 502 - HTML error toast - storage failed
+ * @sideeffect Inserts one change_requests row (replacing the sender's open one)
+ */
+app.post("/api/workshops/:id/changes", async (c) => {
+  if (!rateLimit(`chg:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak usulan. Coba lagi sebentar."), 429);
+  const user = await getD1SessionUser(c);
+  if (!user) return c.html(errorToast("Harus masuk dulu untuk mengusulkan perubahan."), 401);
+  const id = moderation.parseId(c.req.param("id"));
+  const parsed = changeSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id || !parsed.success) return c.html(errorToast(parsed.error?.issues[0]?.message ?? "Permintaan tidak valid"), 400);
+  const { note, ...form } = parsed.data;
+  if (form.image_url && !changes.isOwnPhoto(form.image_url)) return c.html(errorToast("Unggah foto lewat form ini."), 400);
+  try {
+    const row = await d1.fetchWorkshopByIdD1(c.env, id);
+    if (!row) return c.html(errorToast("Bengkel ini tidak ada di peta."), 404);
+    const proposed = changes.proposedChanges(row, form);
+    if (!Object.keys(proposed).length) return c.html(errorToast("Belum ada yang diubah."), 400);
+    await changes.saveChange(c.env, user.id, id, proposed, note ?? null);
+  } catch {
+    return c.html(errorToast("Gagal menyimpan usulan. Coba lagi nanti."), 502);
+  }
+  c.header("HX-Redirect", "/profil?usulan=1");
+  return c.html(successToast("Usulan diterima. Menunggu peninjauan admin."));
+});
+
 // ---------- admin auth + queue ----------
 
 /**
@@ -758,7 +820,7 @@ function goTo(c: Context<{ Bindings: Env }>, path: string) {
 }
 
 /** `next` is the submission to open after a queue decision; anything but a UUID means the queue root. */
-function queuePath(next: string, done: "published" | "deleted"): string {
+function queuePath(next: string, done: "published" | "deleted" | "applied" | "rejected"): string {
   const id = moderation.parseId(next);
   return id ? `/admin?id=${id}&done=${done}` : `/admin?done=${done}`;
 }
@@ -818,6 +880,64 @@ app.post("/api/admin/submissions/:id/remove", async (c) => {
     return c.body(null);
   } catch {
     return c.html(errorToast("Gagal menghapus."), 502);
+  }
+});
+
+const DECIDED = "Usulan ini sudah diganti atau diputuskan. Muat ulang antrean.";
+
+/**
+ * POST /api/admin/changes/:id/apply
+ *
+ * Admin-only. Writes the ticked fields to the workshop and records the old values in audit_log.
+ *
+ * @body { apply_<field>: "true" } - fields of the request to write
+ * @query next - the queue item to open afterwards
+ * @returns 200 - empty body + HX-Location
+ * @returns 400 - { error: "Invalid ID" } or HTML error toast - nothing ticked
+ * @returns 401 - { error: "Unauthorized" }
+ * @returns 409 - HTML error toast - already decided or replaced by a newer request
+ * @returns 502 - HTML error toast - update failed
+ * @sideeffect Updates one tambal_ban row, inserts one audit_log row, closes the request
+ */
+app.post("/api/admin/changes/:id/apply", async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  try {
+    const result = await changes.applyChange(c.env, id, changes.CHANGE_FIELDS.filter((field) => body[`apply_${field}`]));
+    if (result === "nothing") return c.html(errorToast("Centang dulu yang mau diterapkan."), 400);
+    if (result === "gone") return c.html(errorToast(DECIDED), 409);
+    return goTo(c, queuePath(c.req.query("next") ?? "", "applied"));
+  } catch {
+    return c.html(errorToast("Gagal menerapkan usulan."), 502);
+  }
+});
+
+/**
+ * POST /api/admin/changes/:id/reject
+ *
+ * Admin-only. Closes the request without touching the workshop.
+ *
+ * @body { reason?: string } - shown to the sender, at most 500 characters
+ * @query next - the queue item to open afterwards
+ * @returns 200 - empty body + HX-Location
+ * @returns 400 - { error: "Invalid ID" }
+ * @returns 401 - { error: "Unauthorized" }
+ * @returns 409 - HTML error toast - already decided or replaced
+ * @returns 502 - HTML error toast - update failed
+ */
+app.post("/api/admin/changes/:id/reject", async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  try {
+    if (!(await changes.rejectChange(c.env, id, reason || null))) return c.html(errorToast(DECIDED), 409);
+    return goTo(c, queuePath(c.req.query("next") ?? "", "rejected"));
+  } catch {
+    return c.html(errorToast("Gagal menolak usulan."), 502);
   }
 });
 

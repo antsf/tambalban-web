@@ -78,7 +78,7 @@ kota."* A failed load says so, offers **Coba lagi** and keeps the previous resul
    or an address search, which needs no dragging). A position counts only at street zoom. A location
    or address that answers after the next action (map, search, **Lanjut**, **Kirim**) is ignored.
 3. If published workshops are within 100 m of the pin, up to three are named with their distance,
-   nearest first: **Ya, sama** on the one meant opens its page (reporting a change is F5), **Bukan,
+   nearest first: **Ya, sama** on the one meant opens its page (which offers a change, §4), **Bukan,
    lanjut** answers all those shown and continues. It is checked again on
    **Lanjut** (and when the browser's Forward returns to step 2), so it cannot be skipped by being
    fast. A check that failed is asked again, not read as "none".
@@ -96,6 +96,14 @@ logging out clears it.
 
 ## 4. Suggest a change (F5)
 
+**Built today (*Lengkapi atau perbarui data*).** The workshop page offers **Bantu lengkapi** (or
+**Usulkan perubahan** when nothing is missing), and **Tambah foto** when there is no photo. Both open
+`/workshops/:id/usul` after sign-in: name, address, phone with *Nomor ini juga WhatsApp*, hours,
+services, a new photo and a note, prefilled with what is published, or with the sender's open request.
+Only what changed is sent. **Kirim usulan** goes to Profil, where *Kiriman saya* shows *Usulan
+perubahan* as *Sedang ditinjau*, *Diterapkan*, *Diterapkan sebagian* or *Ditolak* (with the reason).
+The other three kinds below are not built yet.
+
 1. From a workshop detail page: **Usulkan perubahan** or a *bantu lengkapi* link. Login required.
 2. Choose the kind:
    - **Lengkapi atau perbarui data**: fields prefilled with current values; only changed fields are sent.
@@ -109,14 +117,18 @@ Rule: one open request per user per workshop per kind. A second one replaces the
 
 ## 5. Moderate (F6–F9)
 
-**Built today (new workshops only).** `/admin` lists waiting user submissions, oldest first, beside a
-review panel (narrow screens: list, then review). The panel warns about a published workshop within
+**Built today (new workshops and data updates).** `/admin` lists waiting user submissions and change
+requests together, oldest first, beside a review panel (narrow screens: list, then review). A change
+request shows each field as *Sekarang* and *Usulan* with a tick: **Terapkan yang dicentang** writes the
+ticked ones and keeps the old values in `audit_log`; **Tolak** takes an optional reason for the sender.
+*Pilih beberapa* lists new workshops only. For a new workshop The panel warns about a published workshop within
 100 m and shows the photo, a map with that workshop, and every field. Actions: *Setujui & tayangkan*,
 *Edit dulu* (all fields, pin, services, remove the photo; then *Simpan & tayangkan* or *Simpan saja*)
-and *Hapus permanen*; after a decision the next submission opens. `/admin/data` lists every workshop
+and *Hapus permanen*; after a decision the next item opens. `/admin/data` lists every workshop
 with the filters *Belum tayang, Tanpa nomor, Tanpa foto, Alamat kosong* and by source; *Batalkan
-terbit* takes one off the map (data kept, *Tayangkan* puts it back). An edit overwrites the old values:
-there is no history yet. The rest of this section is the target (M4, M5a, M5).
+terbit* takes one off the map (data kept, *Tayangkan* puts it back). An edit made here overwrites the
+old values; only applied change requests are logged, and there is no history screen yet. The rest of
+this section is the target (M4, M5a, M5).
 
 1. Admin opens `/admin` → unified queue, oldest first, filter chips with counts.
 2. Selecting an item opens the review panel:

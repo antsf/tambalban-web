@@ -4,12 +4,13 @@ import { BOOST, button, storedPhoto } from "./components";
 export { storedPhoto };
 import { SERVICE_LABELS } from "./pages";
 import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
+import { CHANGE_FIELDS, CHANGE_LABELS, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
 const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
 /** Messages shown after a redirect, keyed by the `done` query value. */
-const DONE = new Map([["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."]]);
+const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."]]);
 const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
 
 const blank = (value: string | null | undefined) => !value?.trim();
@@ -53,7 +54,7 @@ function confirmSheet(id: string, title: string, text: string, confirm: string, 
   </dialog>`;
 }
 
-const sentLine = (item: ReviewItem, now: Date) =>
+const sentLine = (item: Pick<ReviewItem, "created_at" | "sender_email">, now: Date) =>
   `Dikirim ${esc(relativeTime(item.created_at, now))}${item.sender_email ? ` oleh ${esc(item.sender_email)}` : ""}`;
 
 function photoBlock(item: ReviewItem): string {
@@ -70,9 +71,24 @@ function nearData(item: ReviewItem): string {
 
 // ---------- queue ----------
 
-function queueList(items: ReviewItem[], now: Date, opts: { currentId?: string; selecting?: boolean } = {}): string {
-  const rows = items
-    .map((item) => {
+/** What waits for a decision: a new workshop, or a change to one on the map. */
+type Entry = { id: string; created_at: string; item: ReviewItem; change?: undefined } | { id: string; created_at: string; change: PendingChange; item?: undefined };
+
+function changeRow({ id, change }: { id: string; change: PendingChange }, now: Date, currentId?: string): string {
+  const fields = CHANGE_FIELDS.filter((field) => field in change.changes).map((field) => CHANGE_LABELS[field]).join(", ");
+  return `<li data-id="${esc(id)}"><a class="queue-item" href="/admin?id=${esc(id)}"${id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
+      <span class="queue-name">${esc(change.workshop.name)}</span>
+      <span>Ubah: ${esc(fields)}</span>
+      <span class="queue-time">Dikirim ${esc(relativeTime(change.created_at, now))}</span>
+      <span class="flags"><span class="flag">Usulan perubahan</span></span>
+    </span></a></li>`;
+}
+
+function queueList(entries: Entry[], now: Date, opts: { currentId?: string; selecting?: boolean; failed?: boolean } = {}): string {
+  const rows = entries
+    .map((entry) => {
+      if (entry.change) return changeRow(entry, now, opts.currentId);
+      const item = entry.item;
       const photo = storedPhoto(item.image_url);
       const summary = `<span class="queue-text">
           <span class="queue-name">${esc(item.name)}</span>
@@ -94,10 +110,11 @@ function queueList(items: ReviewItem[], now: Date, opts: { currentId?: string; s
     <label class="select-all"><input type="checkbox" data-select-all class="checkbox" />Pilih semua</label>`;
   return `<section class="queue-list" aria-label="Daftar antrian">
     <header class="queue-head">
-      <div><h1>Antrian</h1><p id="queue-count">${items.length} menunggu, terlama dulu</p></div>
+      <div><h1>Antrian</h1><p id="queue-count">${entries.length} menunggu, terlama dulu</p></div>
       <a class="back-link" href="${opts.selecting ? "/admin" : "/admin?pilih=1"}" ${BOOST}>${opts.selecting ? "Selesai" : "Pilih beberapa"}</a>
     </header>
     ${opts.selecting ? bulk : ""}
+    ${opts.failed ? FAILED : ""}
     <ul id="queue">${rows}</ul>
   </section>`;
 }
@@ -146,34 +163,79 @@ function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
   </section>`;
 }
 
-/** The id to open after deciding on items[index]: the following one, wrapping round; "" when it was the last. */
-function nextAfter(items: ReviewItem[], index: number): string {
+const FAILED = `<div class="alert notice-error" role="alert"><p>Usulan perubahan belum bisa dimuat. Coba muat ulang halaman.</p></div>`;
+
+function changeValue(field: ChangeField, value: unknown, name: string): string {
+  if (field === "services") {
+    const labels = SERVICE_LABELS.filter(([key]) => (value as string[]).includes(key)).map(([, label]) => label);
+    return labels.length ? esc(labels.join(", ")) : noData("Tidak ada");
+  }
+  if (field === "image_url") {
+    const photo = storedPhoto(value as string | null);
+    return photo ? `<a href="${esc(photo)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo)}" alt="Foto ${esc(name)}" /></a>` : noData("Tanpa foto");
+  }
+  return blank(value as string | null) ? noData("Kosong") : esc(value as string);
+}
+
+/** A suggested change beside what is published: only the ticked fields are written (F7). */
+function changePanel(change: PendingChange, nextId: string, now: Date): string {
+  const w = change.workshop;
+  const id = esc(change.id);
+  const current = (field: ChangeField) => field === "services" ? SERVICE_LABELS.filter(([key]) => w[key]).map(([key]) => key) : w[field];
+  const fields = CHANGE_FIELDS.filter((field) => field in change.changes).map((field) => `<li>
+      <label class="service-option"><input type="checkbox" class="checkbox" name="apply_${field}" value="true" checked aria-describedby="diff-${field}" />${CHANGE_LABELS[field]}</label>
+      <dl id="diff-${field}"><div><dt>Sekarang</dt><dd>${changeValue(field, current(field), w.name)}</dd></div><div><dt>Usulan</dt><dd>${changeValue(field, change.changes[field], w.name)}</dd></div></dl>
+    </li>`).join("");
+  return `<form class="review" aria-labelledby="review-title" hx-post="/api/admin/changes/${id}/apply?next=${esc(nextId)}" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+    <header><h2 id="review-title">${esc(w.name)}</h2><p>Usulan perubahan. ${sentLine(change, now)}</p></header>
+    ${w.verified ? "" : `<div class="duplicate"><p><strong>Bengkel ini tidak tayang.</strong> Menerapkan usulan tidak menayangkannya.</p></div>`}
+    <p><a class="back-link" href="/workshops/${esc(w.id)}" target="_blank" rel="noopener">Lihat halaman bengkel ↗</a></p>
+    ${change.note ? `<p class="change-note"><strong>Catatan pengirim:</strong> ${esc(change.note)}</p>` : ""}
+    <fieldset class="change-list"><legend>Centang yang mau diterapkan</legend><ul>${fields}</ul></fieldset>
+    <div class="field"><label class="label" for="reason">Alasan kalau ditolak <span class="optional">(opsional, dibaca pengirim)</span></label>
+      <textarea id="reason" name="reason" class="textarea" rows="2" maxlength="500"></textarea></div>
+    <div class="review-foot"><div class="review-actions">
+      <button type="submit" class="btn" data-variant="primary">Terapkan yang dicentang</button>
+      <button type="button" class="btn" data-variant="outline" hx-post="/api/admin/changes/${id}/reject?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">Tolak</button>
+    </div></div>
+  </form>`;
+}
+
+/** The id to open after deciding on entries[index]: the following one, wrapping round; "" when it was the last. */
+function nextAfter(items: Array<{ id: string }>, index: number): string {
   return items.length > 1 ? items[(index + 1) % items.length].id : "";
 }
 
 export function adminQueuePage(
   items: ReviewItem[],
-  view: { id?: string; selecting?: boolean; done?: string } = {},
+  view: { id?: string; selecting?: boolean; done?: string; suggestions?: PendingChange[] | null } = {},
   now = new Date(),
 ): string {
   let body: string;
   let back: { href: string; title: string; aside: string } | undefined;
-  if (!items.length) {
-    body = `${flash(view.done)}<div class="queue-done"><h1>Antrian kosong</h1>
+  const failed = view.suggestions === null;
+  // Selecting several is for new submissions only: a suggested change is read field by field.
+  const entries: Entry[] = [
+    ...items.map((item) => ({ id: item.id, created_at: item.created_at, item })),
+    ...(view.selecting ? [] : view.suggestions ?? []).map((change) => ({ id: change.id, created_at: change.created_at, change })),
+  ].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (!entries.length) {
+    body = `${flash(view.done)}${failed ? FAILED : ""}<div class="queue-done"><h1>Antrian kosong</h1>
       <p>Semua kiriman sudah ditinjau. Sambil menunggu, rapikan data yang masih bolong.</p>
       <a class="btn" data-variant="primary" href="/admin/data?filter=tanpa-nomor" ${BOOST}>Lihat data tanpa nomor</a></div>`;
   } else if (view.selecting) {
-    body = queueList(items, now, { selecting: true });
+    body = queueList(entries, now, { selecting: true });
   } else {
     // Without an id, wide screens preview the oldest and narrow screens show the list alone.
-    const found = items.findIndex((item) => item.id === view.id);
+    const found = entries.findIndex((entry) => entry.id === view.id);
     const index = Math.max(found, 0);
     const gone = view.id && found < 0 ? errorToast("Kiriman itu sudah tidak ada di antrian.") : "";
+    const entry = entries[index]!;
     body = `${flash(view.done)}${gone}<div class="queue-layout" data-view="${found >= 0 ? "review" : "list"}">
-      ${queueList(items, now, { currentId: items[index].id })}
-      ${reviewPanel(items[index], nextAfter(items, index), now)}
+      ${queueList(entries, now, { currentId: entry.id, failed })}
+      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now) : reviewPanel(entry.item, nextAfter(entries, index), now)}
     </div>`;
-    if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${items.length}` };
+    if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${entries.length}` };
   }
   return layout({ title: "Antrian admin", active: "admin", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
@@ -223,7 +285,7 @@ export function adminEditPage(item: ReviewItem, queue: ReviewItem[] = [], now = 
       <a class="btn" data-variant="ghost" href="${home}" ${BOOST}>Batal</a>
     </div>
   </form>`;
-  const body = queued ? `<div class="queue-layout" data-view="review">${queueList(queue, now, { currentId: item.id })}${form}</div>` : form;
+  const body = queued ? `<div class="queue-layout" data-view="review">${queueList(queue.map((row) => ({ id: row.id, created_at: row.created_at, item: row })), now, { currentId: item.id })}${form}</div>` : form;
   const back = { href: queued ? `/admin?id=${item.id}` : "/admin/data", title: "Edit", aside: queued ? `${index + 1} dari ${queue.length}` : "" };
   return layout({ title: `Edit ${item.name}`, active: queued ? "admin" : "data", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
