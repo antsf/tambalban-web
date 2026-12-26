@@ -1,26 +1,12 @@
 // The admin queries run against a real local D1 (workerd) with the committed migrations:
 // mocks cannot catch a wrong column, join or parameter order.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Vitest runs in Node; Worker production deliberately has no Node ambient types.
-import { readFileSync, readdirSync } from "node:fs";
 import * as d1 from "./d1";
 import type { Env } from "./env";
+import { localD1 } from "./test-d1";
 
 let env: Env;
 let dispose: () => Promise<void>;
-
-/** One statement per entry; a trigger body keeps its own semicolons until END. */
-function statements(sql: string): string[] {
-  const out: string[] = [];
-  let buffer = "";
-  for (const line of sql.split("\n")) {
-    if (line.trim().startsWith("--")) continue;
-    buffer += line + "\n";
-    const done = /^\s*CREATE TRIGGER/i.test(buffer) ? /^\s*END;/i.test(line) : /;\s*(--.*)?$/.test(line);
-    if (done) { out.push(buffer.trim()); buffer = ""; }
-  }
-  return out;
-}
 
 const SENDER = "11111111-1111-4111-8111-000000000001";
 const OLDER = "22222222-2222-4222-8222-000000000001";
@@ -37,15 +23,7 @@ async function insert(id: string, values: Record<string, unknown>) {
 }
 
 beforeAll(async () => {
-  const { getPlatformProxy } = await import("wrangler" as string);
-  const proxy = await getPlatformProxy({ persist: false });
-  env = proxy.env as Env;
-  dispose = proxy.dispose;
-  // @ts-expect-error Node ESM URL exists in Vitest, not the Worker type library.
-  const dir = new URL("../../migrations/d1/", import.meta.url);
-  for (const file of (readdirSync(dir) as string[]).sort()) {
-    for (const sql of statements(readFileSync(new URL(file, dir), "utf8"))) await env.DB.prepare(sql).run();
-  }
+  ({ env, dispose } = await localD1());
   await env.DB.prepare("INSERT INTO users (id, email) VALUES (?, ?)").bind(SENDER, "pengirim@example.com").run();
   await insert(NEWER, { source: "user", verified: 0, user_id: SENDER, created_at: "2026-02-02T00:00:00.000Z" });
   await insert(OLDER, { source: "user", verified: 0, user_id: SENDER, created_at: "2026-01-01T00:00:00.000Z", image_url: "/images/workshops/a.webp", phone: "08123" });
@@ -104,8 +82,8 @@ describe("admin queries on D1", () => {
   it("lists only the contributor's own workshops, newest first", async () => {
     // Before any publish below: both of the sender's rows are still waiting.
     expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
-      { id: NEWER, name: NEWER, verified: 0, verified_at: null },
-      { id: OLDER, name: OLDER, verified: 0, verified_at: null },
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z" },
+      { id: OLDER, name: OLDER, verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z" },
     ]);
     expect(await d1.fetchOwnSubmissionsD1(env, "44444444-4444-4444-8444-000000000001")).toEqual([]);
   });
@@ -142,8 +120,8 @@ describe("admin queries on D1", () => {
     // An unpublished submission keeps verified_at: that is how Profil tells it from a waiting one.
     await d1.unpublishWorkshopD1(env, OLDER);
     expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
-      { id: NEWER, name: NEWER, verified: 0, verified_at: null },
-      { id: OLDER, name: "Nama baru", verified: 0, verified_at: expect.any(String) },
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z" },
+      { id: OLDER, name: "Nama baru", verified: 0, verified_at: expect.any(String), created_at: "2026-01-01T00:00:00.000Z" },
     ]);
   });
 });

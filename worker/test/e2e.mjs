@@ -73,6 +73,9 @@ function parseCookie(setCookie, name) {
 const ts = new Date().getTime();
 const email = `e2e${ts}@qa-test.com`;
 const password = "TestPass123!";
+// Reused by the F5 flow, so it needs no further sign-ins (they are rate limited).
+let contributor = "";
+let adminSession = "";
 
 console.log(`\nE2E smoke test against ${BASE}\n`);
 
@@ -180,6 +183,7 @@ console.log("\n[4] Submit flow");
   const token = parseCookie(cookie, "tb_access_token");
 
   if (token) {
+    contributor = `tb_access_token=${token}`;
     const valid = await post(
       "/api/submissions",
       JSON.stringify({ name: `QA Workshop ${ts}`, lat: -6.2088, lon: 106.8456, city: "Jakarta" }),
@@ -308,6 +312,7 @@ console.log("\n[7] Admin pages");
   const login = await post("/api/admin/login", JSON.stringify({ password: ADMIN_PASSWORD }));
   const session = parseCookie(login.setCookie, "tb_admin_session");
   const cookie = session ? `tb_admin_session=${session}` : "";
+  adminSession = cookie;
 
   if (cookie) {
     const queue = await get("/admin?pilih=1", { cookie });
@@ -330,6 +335,45 @@ console.log("\n[7] Admin pages");
   } else {
     check("admin pages — skipped (no session cookie)", true, "skipped");
   }
+}
+
+// ---------- 7b. Suggest a change (F5): propose, approve, see it live ----------
+console.log("\n[7b] Suggest a change");
+if (contributor && adminSession) {
+  const name = `QA Workshop ${ts}`;
+  const item = (html, flag) => [...html.matchAll(/<li data-id="([0-9a-f-]{36})">([\s\S]*?)<\/li>/g)].find((m) => m[2].includes(name) && m[2].includes(flag))?.[1];
+
+  const waiting = item((await get("/admin?pilih=1", { cookie: adminSession })).text, "");
+  const published = waiting && (await post(`/api/admin/submissions/${waiting}/publish`, "", { cookie: adminSession }));
+  check("the submission is published for this flow", published?.status === 200, `id=${waiting}`);
+
+  const page = await get(`/workshops/${waiting}`);
+  check("its page offers to fill the gaps", page.text.includes(`href="/workshops/${waiting}/usul"`) && page.text.includes("Bantu lengkapi"));
+  const signedOut = await get(`/workshops/${waiting}/usul`);
+  check("the form asks for sign-in first", signedOut.status === 302 && signedOut.location.includes(`/login?next=/workshops/${waiting}/usul`), signedOut.location);
+  const form = await get(`/workshops/${waiting}/usul`, { cookie: contributor });
+  check("the form is filled with the published name", form.status === 200 && form.text.includes(`value="${name}"`));
+
+  const same = await post(`/api/workshops/${waiting}/changes`, JSON.stringify({ name }), { cookie: contributor });
+  check("an unchanged form is refused (400)", same.status === 400, `status=${same.status}`);
+  const sent = await post(`/api/workshops/${waiting}/changes`, JSON.stringify({ name, phone: "0812 0000 1111", note: "nomor baru" }), { cookie: contributor });
+  check("a suggested change is accepted", sent.status === 200, `status=${sent.status}`);
+  check("nothing is public before review", !(await get(`/workshops/${waiting}`)).text.includes("0812 0000 1111"));
+  check("Profil lists it as waiting", /Usulan perubahan[\s\S]*?Sedang ditinjau/.test((await get("/profil", { cookie: contributor })).text));
+
+  const request = item((await get("/admin", { cookie: adminSession })).text, "Usulan perubahan");
+  const review = await get(`/admin?id=${request}`, { cookie: adminSession });
+  check("the admin queue shows it beside the current value", review.text.includes('name="apply_phone"') && review.text.includes("0812 0000 1111"));
+  const denied = await post(`/api/admin/changes/${request}/apply`, JSON.stringify({ apply_phone: "true" }), { cookie: contributor });
+  check("a contributor cannot apply it (401)", denied.status === 401, `status=${denied.status}`);
+  const applied = await post(`/api/admin/changes/${request}/apply`, JSON.stringify({ apply_phone: "true" }), { cookie: adminSession });
+  check("the admin applies it", applied.status === 200, `status=${applied.status}`);
+  check("the public page now shows the number", (await get(`/workshops/${waiting}`)).text.includes("tel:0812 0000 1111"));
+  check("Profil shows it was applied", /Usulan perubahan[\s\S]*?Diterapkan/.test((await get("/profil", { cookie: contributor })).text));
+  const again = await post(`/api/admin/changes/${request}/apply`, JSON.stringify({ apply_phone: "true" }), { cookie: adminSession });
+  check("a second apply does nothing (409)", again.status === 409, `status=${again.status}`);
+} else {
+  check("suggest a change — skipped (no sessions)", false, "missing contributor or admin session");
 }
 
 // ---------- 8. Bulk operations (API guards) ----------

@@ -70,6 +70,14 @@ export const webSubmissionSchema = workshopFields
   .extend({ phone_is_whatsapp: z.boolean().or(z.stringbool()).optional() })
   .refine(insideIndonesia, outsideMessage);
 
+/** "Lengkapi atau perbarui data" (F5): the add form's fields without the pin, plus a note. */
+export const changeSchema = workshopFields
+  .pick({
+    name: true, address: true, phone: true, opening_hours: true, image_url: true, motorcycle_tyres: true, car_tyres: true,
+    truck_tyres: true, tubeless_repair: true, vulcanizer: true, balancing: true, spooring: true, roadside_service: true,
+  })
+  .extend({ phone_is_whatsapp: z.boolean().or(z.stringbool()).optional(), note: optionalText(500) });
+
 /** A pin to reverse geocode (the add form). */
 export const pointSchema = z.object({ lat: z.coerce.number(), lon: z.coerce.number() }).refine(insideIndonesia, outsideMessage);
 

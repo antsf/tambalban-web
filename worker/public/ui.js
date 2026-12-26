@@ -754,13 +754,13 @@
   const uploads = new Map();
   async function uploadPhoto(input) {
     const form = input.closest('form'); const file = input.files?.[0];
-    if (!form || form !== document.querySelector('form[hx-post="/api/submissions"]')) return;
+    if (!form || !byId('image_url')) return; // the add form and the suggestion form keep the address there
     uploads.get(form)?.abort(); uploads.delete(form);
-    if (byId('image_url')) byId('image_url').value = '';
+    byId('image_url').value = '';
     if (!file) { text('photo-status', ''); return; }
     // Upload belongs to the contributor form, not a successfully loaded map.
     const controller = new AbortController(); uploads.set(form, controller);
-    const current = () => form.isConnected && input.isConnected && uploads.get(form) === controller && form === document.querySelector('form[hx-post="/api/submissions"]');
+    const current = () => form.isConnected && input.isConnected && uploads.get(form) === controller;
     const data = new FormData(); data.append('file', file);
     text('photo-status', 'Mengunggah foto…');
     try {
@@ -1107,12 +1107,11 @@
     }
   });
   document.addEventListener('htmx:beforeRequest', event => {
-    if (event.detail.elt?.matches?.(SUBMISSION)) {
-      if (!addPoint()) { event.preventDefault(); toast('Pilih titik bengkel di peta dulu.', true); if (phone()) showStep(1); return; }
-      // Sending now would save the workshop without the photo.
-      if (uploads.has(event.detail.elt)) { event.preventDefault(); toast('Foto masih diunggah. Tunggu sebentar, lalu kirim lagi.', true); return; }
-      dropLookups(); // sent with this pin: it stays, also if the server says no
-    }
+    const adds = event.detail.elt?.matches?.(SUBMISSION);
+    if (adds && !addPoint()) { event.preventDefault(); toast('Pilih titik bengkel di peta dulu.', true); if (phone()) showStep(1); return; }
+    // Sending now would save without the photo.
+    if (uploads.has(event.detail.elt)) { event.preventDefault(); toast('Foto masih diunggah. Tunggu sebentar, lalu kirim lagi.', true); return; }
+    if (adds) dropLookups(); // sent with this pin: it stays, also if the server says no
     if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
       pagination?.controller?.abort();
       if (pagination) {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { app } from "./routes";
 import * as d1 from "./lib/d1";
+import * as changes from "./lib/changes";
 import * as r2 from "./lib/r2";
 import * as legacyAuth from "./lib/legacy-auth";
 import * as mailer from "./lib/mail";
@@ -49,6 +50,16 @@ vi.mock("./lib/d1", () => ({
     spooring: !!r.spooring,
     roadside_service: !!r.roadside_service,
   })),
+}));
+
+vi.mock("./lib/changes", async (original) => ({
+  ...(await original<typeof import("./lib/changes")>()),
+  saveChange: vi.fn(),
+  pendingChange: vi.fn(async () => null),
+  pendingChanges: vi.fn(async () => []),
+  applyChange: vi.fn(),
+  rejectChange: vi.fn(),
+  ownChanges: vi.fn(async () => []),
 }));
 
 vi.mock("./lib/r2", () => ({
@@ -882,3 +893,132 @@ describe("lupa password", () => {
     expect(d1.setPasswordHash).not.toHaveBeenCalled();
   });
 });
+
+describe("suggesting a change (F5)", () => {
+  const SHOP = "33333333-3333-4333-8333-000000000001";
+  const REQUEST = "77777777-7777-4777-8777-000000000001";
+  const PHOTO = "https://tambalban.dpdns.org/images/workshops/22222222-2222-4222-8222-000000000001.jpg";
+  const ROW = {
+    id: SHOP, name: "Ban Ana", lat: -6.25, lon: 106.79, address: "Jalan Contoh 1", city: null, province: null, district: null,
+    phone: "0812-3456-7890", whatsapp: null, website: null, instagram: null, opening_hours: "08.00-17.00", image_url: null,
+    source: "osm", verified: 1, verified_at: null, motorcycle_tyres: 1, car_tyres: 0, truck_tyres: 0, tubeless_repair: 0,
+    vulcanizer: 0, balancing: 0, spooring: 0, roadside_service: 0, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z",
+  };
+  const asSent = { name: "Ban Ana", address: "Jalan Contoh 1", phone: "0812-3456-7890", opening_hours: "08.00-17.00", motorcycle_tyres: "true" };
+  let address = 0;
+  const send = (body: unknown, cookie = loggedInCookie(), from = `198.18.0.${++address}`) =>
+    app.request(`/api/workshops/${SHOP}/changes`, { method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json", "CF-Connecting-IP": from }, body: JSON.stringify(body) }, env);
+
+  beforeEach(() => {
+    vi.mocked(d1.fetchWorkshopByIdD1).mockReset().mockResolvedValue(ROW);
+    vi.mocked(changes.saveChange).mockReset().mockResolvedValue(REQUEST);
+    vi.mocked(changes.pendingChange).mockReset().mockResolvedValue(null);
+    vi.mocked(changes.applyChange).mockReset().mockResolvedValue("applied");
+    vi.mocked(changes.rejectChange).mockReset().mockResolvedValue(true);
+  });
+
+  it("asks for sign-in first, and comes back to the form", async () => {
+    const res = await app.request(`/workshops/${SHOP}/usul`, {}, env);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(`/login?next=/workshops/${SHOP}/usul`);
+    expect((await send({ ...asSent, phone: "0899" }, "")).status).toBe(401);
+    expect(changes.saveChange).not.toHaveBeenCalled();
+  });
+
+  it("fills the form with what is published, under the sender's open request if there is one", async () => {
+    vi.mocked(changes.pendingChange).mockResolvedValue({ changes: { opening_hours: "24 jam", services: ["car_tyres"], image_url: PHOTO }, note: "buka <terus>" });
+    const page = await (await app.request(`/workshops/${SHOP}/usul`, { headers: { Cookie: loggedInCookie() } }, env)).text();
+    expect(changes.pendingChange).toHaveBeenLastCalledWith(env, FAKE_USER.id, SHOP);
+    expect(page).toContain(`hx-post="/api/workshops/${SHOP}/changes"`);
+    expect(page).toContain('value="Ban Ana"');
+    expect(page).toContain('value="24 jam"'); // their own waiting value, so it is not lost on the next send
+    expect(page).toContain(`name="image_url" value="${PHOTO}"`);
+    expect(page).toMatch(/name="car_tyres"[^>]*checked/);
+    expect(page).not.toMatch(/name="motorcycle_tyres"[^>]*checked/);
+    expect(page).toContain("yang baru menggantikannya");
+    expect(page).toContain("buka &lt;terus&gt;</textarea>");
+  });
+
+  it("has no form for a workshop that is not on the map", async () => {
+    vi.mocked(d1.fetchWorkshopByIdD1).mockResolvedValue(null);
+    const page = await app.request(`/workshops/${SHOP}/usul`, { headers: { Cookie: loggedInCookie() } }, env);
+    expect(page.status).toBe(404);
+    expect((await send({ ...asSent, phone: "0899" })).status).toBe(404);
+    expect((await app.request("/workshops/not-an-id/usul", { headers: { Cookie: loggedInCookie() } }, env)).status).toBe(404);
+    expect(changes.saveChange).not.toHaveBeenCalled();
+  });
+
+  it("saves only what differs, under the session user", async () => {
+    const res = await send({ ...asSent, phone: "0899 111", note: " nomor baru ", user_id: "someone-else" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("HX-Redirect")).toBe("/profil?usulan=1");
+    expect(changes.saveChange).toHaveBeenCalledWith(env, FAKE_USER.id, SHOP, { phone: "0899 111" }, "nomor baru");
+  });
+
+  it("refuses an unchanged form, and a photo this site did not store", async () => {
+    const same = await send(asSent);
+    expect(same.status).toBe(400);
+    expect(await same.text()).toContain("Belum ada yang diubah");
+    for (const image_url of ["https://evil.example/x.jpg", "https://tambalban.dpdns.org/images/avatars/22222222-2222-4222-8222-000000000001.jpg", `${PHOTO}?track=1`]) {
+      expect((await send({ ...asSent, image_url })).status).toBe(400);
+    }
+    expect(changes.saveChange).not.toHaveBeenCalled();
+  });
+
+  it("allows 5 requests a minute from one address", async () => {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await send({ ...asSent, phone: `08${i}` }, loggedInCookie(), "198.18.1.1")).status);
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  const decide = async (action: "apply" | "reject", body: unknown, cookie?: string) =>
+    app.request(`/api/admin/changes/${REQUEST}/${action}?next=${SHOP}`, {
+      method: "POST", headers: { Cookie: cookie ?? (await adminCookie()), "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }, env);
+
+  it("lets only an admin decide", async () => {
+    expect((await decide("apply", { apply_phone: "true" }, loggedInCookie())).status).toBe(401);
+    expect((await decide("reject", {}, loggedInCookie())).status).toBe(401);
+    expect(changes.applyChange).not.toHaveBeenCalled();
+    expect(changes.rejectChange).not.toHaveBeenCalled();
+  });
+
+  it("applies the ticked fields and opens the next item", async () => {
+    const res = await decide("apply", { apply_phone: "true", apply_services: "true", apply_role: "true", reason: "" });
+    expect(changes.applyChange).toHaveBeenCalledWith(env, REQUEST, ["phone", "services"]);
+    expect(res.headers.get("HX-Location")).toContain(`/admin?id=${SHOP}&done=applied`);
+  });
+
+  it.each([["nothing", 400, "Centang dulu"], ["gone", 409, "sudah diganti atau diputuskan"]] as const)("says why nothing was applied: %s", async (result, status, message) => {
+    vi.mocked(changes.applyChange).mockResolvedValue(result);
+    const res = await decide("apply", {});
+    expect(res.status).toBe(status);
+    expect(await res.text()).toContain(message);
+  });
+
+  it("rejects with the reason, or none", async () => {
+    const res = await decide("reject", { reason: "  Nomor salah " });
+    expect(changes.rejectChange).toHaveBeenCalledWith(env, REQUEST, "Nomor salah");
+    expect(res.headers.get("HX-Location")).toContain("done=rejected");
+    await decide("reject", { reason: "   " });
+    expect(changes.rejectChange).toHaveBeenLastCalledWith(env, REQUEST, null);
+    vi.mocked(changes.rejectChange).mockResolvedValue(false);
+    expect((await decide("reject", {})).status).toBe(409);
+  });
+
+  it("returns from sign-in to the form, and nowhere else", async () => {
+    vi.mocked(d1.findUserByEmail).mockResolvedValue({ ...FAKE_USER, password_hash: "hashed:rahasia123" } as never);
+    vi.mocked(d1.createSession).mockResolvedValue({ token: "t", expiresAt: "2099-01-01T00:00:00.000Z" });
+    const login = async (next: string) => (await app.request("/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.18.2.1" },
+      body: JSON.stringify({ email: FAKE_USER.email, password: "rahasia123", next }),
+    }, env)).headers.get("HX-Redirect");
+    expect(await login(`/workshops/${SHOP}/usul`)).toBe(`/workshops/${SHOP}/usul`);
+    expect(await login(`/workshops/${SHOP}/usul/../../admin`)).toBe("/submit");
+    expect(await login("//evil.example/workshops")).toBe("/submit");
+    const page = await (await app.request(`/login?next=/workshops/${SHOP}/usul`, {}, env)).text();
+    expect(page).toContain(`name="next" value="/workshops/${SHOP}/usul"`);
+    expect(page).toContain(`href="/register?next=/workshops/${SHOP}/usul"`);
+  });
+});
+
