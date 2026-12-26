@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Places for ads after the sixth row of *Daftar*, under a workshop's details and after the third result
   beside the desktop map, each labelled *Iklan* and 320×100. Off until `ADS_ENABLED` is `"1"`; no ad
   script comes with it.
-- *Tambah* has two steps. Put the pin on the workshop (a published one within 100 m is named with its
-  distance: *Ya, sama* opens it, *Bukan, lanjut* continues), then fill in the details, photo first;
+- *Tambah* has two steps. Put the pin on the workshop (published ones within 100 m are named with
+  their distance, up to three: *Ya, sama* opens that one, *Bukan, lanjut* continues), then fill in the details, photo first;
   only the name is required, and one tick saves the phone number as WhatsApp too. City, district and
   province come from the pin (`GET /api/geocode/reverse`). A location or address that arrives after
   you have moved on leaves the pin alone, and sending waits for the photo to finish uploading.

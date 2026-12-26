@@ -1029,6 +1029,45 @@ describe("add a workshop", () => {
     expect(next.textContent).toBe("Lanjut");
   });
 
+  // Around the pin at -6.2566, nearest first: 24, 42, 56 and 73 m.
+  const AROUND = [
+    NEAR,
+    { id: "d", name: "Ban Empat", lat: -6.25594, lon: 106.7903 },
+    { id: "b", name: "Ban Satu", lat: -6.25638, lon: 106.7903 },
+    { id: "c", name: "Ban \"Tiga\"", lat: -6.2571, lon: 106.7903 },
+    FAR,
+  ];
+  const listed = (html: string) => [...html.matchAll(/href="\/workshops\/([^"]+)" aria-label="Ya, sama: ([^"]+)">Ya, sama</g)].map(m => m[1]);
+
+  it("lists up to three workshops within 100 m, nearest first, each with its own 'Ya, sama'", async () => {
+    const { h, move, answer, next } = addScreen();
+    move(17);
+    await settle();
+    await answer(AROUND);
+    const html = h.nodes.get("duplicate").innerHTML;
+    expect(listed(html)).toEqual(["b", "near", "c"]);
+    expect(html).toContain('aria-label="Ya, sama: Ban &quot;Tiga&quot;"');
+    expect(html).toContain("Ban &lt;Dekat&gt;</strong> ·&nbsp;42&nbsp;m"); // the distance does not wrap apart
+    expect(h.nodes.get("duplicate-same").hidden).toBe(true); // the rows have their own
+    expect(next.textContent).toBe("Bukan, lanjut");
+  });
+
+  it("takes 'Bukan, lanjut' as the answer for every listed one, and asks only about the rest", async () => {
+    const { h, move, tap, answer, flow } = addScreen();
+    move(17);
+    tap("step-next");
+    await answer(AROUND);
+    expect(flow.dataset.step).toBe("1");
+    tap("step-next"); // "Bukan, lanjut"
+    await tick();
+    expect(flow.dataset.step).toBe("2");
+    move(17, [-6.25655, 106.7903]); // a slightly moved pin still has all four within 100 m
+    await settle();
+    await answer(AROUND);
+    expect(h.nodes.get("duplicate").innerHTML).toContain("Ban Empat</strong> sudah tercatat");
+    expect(h.nodes.get("duplicate-same").href).toBe("/workshops/d");
+  });
+
   it("asks before step 2 even when Lanjut is pressed at once, then fills the area in", async () => {
     const { h, move, tap, answer, flow, next, value, note } = addScreen();
     move(17);

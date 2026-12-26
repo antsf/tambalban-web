@@ -613,8 +613,8 @@
   let addSearch = null;
   let addTimer = 0;
   let addLook = null; // the duplicate check for the current pin
-  let addShown = null; // the workshop the warning names
-  let addDismissed = null; // "Bukan, lanjut": that one is not this one
+  let addShown = []; // the ids the warning names
+  let addDismissed = new Set(); // "Bukan, lanjut": those are not this one
   function choosePoint(point) {
     if (point && !inIndonesia(...point)) { text('pick-note', 'Pilih titik di wilayah Indonesia.'); point = null; }
     const [lat, lon] = point ? point.map(part => part.toFixed(6)) : ['', ''];
@@ -625,7 +625,7 @@
     text('pin-label', point ? 'Pin di ' + point[0].toFixed(5) + ', ' + point[1].toFixed(5) : 'Pin belum dipilih');
     if (point) text('pick-note', 'Geser peta sampai pin tepat di bengkel.');
     captureSubmissionDraft();
-    showDuplicate(null);
+    showDuplicate([]);
     clearTimeout(addTimer);
     if (point) addTimer = setTimeout(() => look(point), 400);
   }
@@ -647,7 +647,7 @@
     choosePoint(point);
     dropMap()?.map.setView(point, 17, { animate: !reducedMotion() });
   }
-  function nearbyWorkshop(point) {
+  function nearbyWorkshops(point) {
     const key = point.join(',');
     if (addLook?.key !== key) {
       const [lat, lon] = roughly(point).map(Number);
@@ -655,31 +655,38 @@
       const found = fetch('/api/workshops?' + box, { signal: window.AbortSignal?.timeout?.(5000) })
         .then(response => { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
         .then(rows => rows.map(row => ({ ...row, metres: kmBetween(point, row.lat, row.lon) * 1000 }))
-          .filter(row => row.metres <= 100).sort((a, b) => a.metres - b.metres)[0] || null)
+          .filter(row => row.metres <= 100).sort((a, b) => a.metres - b.metres))
         // A failed check is not "no duplicate": forget it, so Lanjut asks again (the admin review warns too).
-        .catch(() => { if (addLook?.found === found) addLook = null; return null; });
+        .catch(() => { if (addLook?.found === found) addLook = null; return []; });
       addLook = { key, found };
     }
     return addLook.found;
   }
+  // The ones still to ask about: the nearest three the contributor has not answered.
+  const openDuplicates = async point => (await nearbyWorkshops(point)).filter(row => !addDismissed.has(row.id)).slice(0, 3);
   async function look(point) {
-    const near = await nearbyWorkshop(point);
+    const near = await openDuplicates(point);
     if (!adding() || !samePoint(point)) return;
     showDuplicate(near);
     if (!phone()) describePoint(point);
   }
+  // One match is asked in the action bar; two or three are listed, each with its own "Ya, sama".
   function showDuplicate(near) {
     const box = byId('duplicate'); if (!box) return;
-    const show = !!near && near.id !== addDismissed;
-    addShown = show ? near.id : null;
-    box.innerHTML = show ? `<p class="duplicate"><span><strong>${escape(near.name)}</strong> sudah tercatat ${Math.round(near.metres)} m dari pin. Bengkel yang sama?</span></p>` : '';
-    const same = byId('duplicate-same'); if (same) { same.hidden = !show; if (show) same.href = '/workshops/' + encodeURIComponent(near.id); }
-    const next = document.querySelector('[data-action="step-next"]'); if (next) next.textContent = show ? 'Bukan, lanjut' : 'Lanjut';
-    byId('add-actions')?.classList.toggle('has-duplicate', show);
+    addShown = near.map(row => row.id);
+    const href = row => '/workshops/' + encodeURIComponent(row.id);
+    const one = near.length === 1;
+    box.innerHTML = !near.length ? '' : one
+      ? `<p class="duplicate"><span><strong>${escape(near[0].name)}</strong> sudah tercatat ${Math.round(near[0].metres)} m dari pin. Bengkel yang sama?</span></p>`
+      : `<div class="duplicate"><p>Sudah tercatat di dekat pin. Bengkel yang sama?</p><ul>${near.map(row =>
+          `<li><span><strong>${escape(row.name)}</strong> ·&nbsp;${Math.round(row.metres)}&nbsp;m</span><a href="${href(row)}" aria-label="Ya, sama: ${escape(row.name)}">Ya, sama</a></li>`).join('')}</ul></div>`;
+    const same = byId('duplicate-same'); if (same) { same.hidden = !one; if (one) same.href = href(near[0]); }
+    const next = document.querySelector('[data-action="step-next"]'); if (next) next.textContent = near.length ? 'Bukan, lanjut' : 'Lanjut';
+    byId('add-actions')?.classList.toggle('has-duplicate', near.length > 0);
     const state = dropMap();
     if (!state) return;
-    state.duplicate?.remove?.();
-    state.duplicate = show ? window.L.marker([near.lat, near.lon], { interactive: false, keyboard: false, ...marker('ban-marker', 32) }).addTo(state.map) : null;
+    state.duplicates?.forEach(pin => pin.remove?.());
+    state.duplicates = near.map(row => window.L.marker([row.lat, row.lon], { interactive: false, keyboard: false, ...marker('ban-marker', 32) }).addTo(state.map));
   }
   // The area under the pin: stored with the submission and shown in words.
   async function describePoint(point) {
@@ -722,13 +729,13 @@
     const point = addPoint();
     if (!point) { text('pick-note', 'Perbesar peta, cari alamat, atau pakai lokasi saya dulu.'); return; }
     dropLookups(); // this pin is the one meant
-    if (addShown) { addDismissed = addShown; showDuplicate(null); } // "Bukan, lanjut"
+    if (addShown.length) { addShown.forEach(id => addDismissed.add(id)); showDuplicate([]); } // "Bukan, lanjut"
     else {
       button.disabled = true;
-      const near = await nearbyWorkshop(point);
+      const near = await openDuplicates(point);
       button.disabled = false;
       if (!button.isConnected || !samePoint(point)) return;
-      if (near && near.id !== addDismissed) { showDuplicate(near); return; }
+      if (near.length) { showDuplicate(near); return; }
     }
     if (!phone()) { byId('name')?.focus(); return; }
     showStep(2);
@@ -737,9 +744,9 @@
   }
   // Forward brings step 2 back without pressing Lanjut: do here what Lanjut does.
   async function resumeStep(point) {
-    const near = await nearbyWorkshop(point);
+    const near = await openDuplicates(point);
     if (!samePoint(point) || adding()?.dataset.step !== '2') return;
-    if (near && near.id !== addDismissed) { showDuplicate(near); window.history.back(); return; }
+    if (near.length) { showDuplicate(near); window.history.back(); return; }
     describePoint(point);
   }
   const uploads = new Map();
@@ -884,7 +891,7 @@
     if (!form || form.dataset.draftRestored) return;
     form.dataset.draftRestored = 'true'; // once, when the form first appears
     // A new form knows nothing of the last one's lookups, duplicate check or "Bukan, lanjut".
-    dropLookups(); addLook = null; addShown = null; addDismissed = null;
+    dropLookups(); addLook = null; addShown = []; addDismissed = new Set();
     // A reload at step 2 keeps that history state on a page that starts at step 1: Back would do nothing.
     if (window.history.state?.tambahStep === 2) window.history.replaceState(null, '');
     // "Tambah bengkel ini" from the map search starts afresh: an older draft must not replace its name.
