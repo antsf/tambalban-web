@@ -790,7 +790,9 @@ describe("lupa password", () => {
     expect(res.headers.get("HX-Redirect")).toBe("/login?reset=1");
     expect(d1.setPasswordHash).toHaveBeenCalledWith(mailEnv, UUID, "hashed:password-baru");
     expect(d1.deleteUserSessions).toHaveBeenCalledWith(mailEnv, UUID);
-    expect(await (await app.request("/login?reset=1", {}, mailEnv)).text()).toContain("Password diganti");
+    const login = await (await app.request("/login?reset=1", {}, mailEnv)).text();
+    expect(login).toContain('<div class="alert notice-success" role="status"><p>Password diganti'); // not wrapped in an error
+    expect(login).not.toContain("notice-error");
   });
 
   it("takes a link once: the new password ends it", async () => {

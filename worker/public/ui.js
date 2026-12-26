@@ -1053,7 +1053,7 @@
     else if (action === 'bulk-remove') bulk('remove');
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }
     else if (action === 'load-more') loadMore();
-    else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); button.textContent = visible ? 'Sembunyikan password' : 'Tampilkan password'; } }
+    else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); } }
   });
   // "Kembali" steps back when the previous page is ours: the browser says so, or (without the Navigation API)
   // this page was opened from a list. Otherwise its own link runs. Capture phase: before htmx.

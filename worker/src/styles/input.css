@@ -249,9 +249,15 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 .back-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; }
 .auth-page { width: 100%; max-width: 420px; margin: 32px auto; }
 .auth-page .page-heading { margin-bottom: 24px; }
+.auth-page > .alert { margin-bottom: var(--space-4); } /* or it touches the form card */
 .form-card { padding: 24px; gap: 20px; }
 .field { display: flex; flex-direction: column; gap: 7px; }
 .field-hint { color: var(--muted-foreground); font-size: .875rem; }
+.input-wrap { position: relative; }
+.input-wrap > .input { padding-right: var(--size-touch-min); }
+.input-wrap > .input::-ms-reveal { display: none; } /* Edge's own eye */
+.reveal { position: absolute; top: 0; right: 0; bottom: 0; margin-block: auto; display: grid; place-items: center; width: var(--size-touch-min); height: var(--size-touch-min); border: 0; border-radius: var(--radius-lg); background: none; color: var(--ink); cursor: pointer; }
+.reveal[aria-pressed="false"] .eye-off, .reveal[aria-pressed="true"] .eye { display: none; }
 .service-option { display: flex; align-items: center; gap: 12px; font-size: 1rem; min-height: 44px; }
 .service-option .checkbox { width: 24px; height: 24px; flex-shrink: 0; }
 .full-width { width: 100%; }

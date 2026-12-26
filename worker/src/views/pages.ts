@@ -183,18 +183,16 @@ export function workshopDetailPage(
   return layout({ title: w.name, active: "detail", maps: point, admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col", canonical: `${SITE_URL}/workshops/${w.id}`, jsonLd }, body);
 }
 
-/** `next` is only ever "/profil": the routes accept nothing else. */
-export function loginPage(error?: string, session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil", canReset = false): string {
-  const err = error ? errorToast(error) : "";
+/** `flash` is a finished notice. `next` is only ever "/profil": the routes accept nothing else. */
+export function loginPage(flash = "", session: { email: string | null; admin: boolean } = { email: null, admin: false }, next?: "/profil", canReset = false): string {
   const body = `
     <div class="auth-page">
       ${backLink()}
       ${pageHeading("Masuk", "Akun yang sama berlaku di aplikasi Android maupun web.")}
-      ${err}
+      ${flash}
       <form hx-post="/api/auth/login" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("email", "Email", "", { type: "email", placeholder: "nama@email.com", required: true, autocomplete: "email" })}
         ${field("password", "Password", "", { type: "password", required: true, autocomplete: "current-password" })}
-        <button type="button" class="btn" data-variant="ghost" data-action="toggle-password" aria-controls="password" aria-pressed="false">Tampilkan password</button>
         ${next ? `<input type="hidden" name="next" value="${next}" />` : ""}
         ${button("Masuk", { type: "submit", className: "full-width" })}
       </form>
@@ -224,7 +222,6 @@ export function resetPasswordPage(token: string | null, session: { email: string
   const form = token
     ? `<form hx-post="/api/auth/reset" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="card form-card">
         ${field("password", "Password baru (min. 8 karakter)", "", { type: "password", required: true, autocomplete: "new-password" })}
-        <button type="button" class="btn" data-variant="ghost" data-action="toggle-password" aria-controls="password" aria-pressed="false">Tampilkan password</button>
         <input type="hidden" name="token" value="${esc(token)}" />
         ${button("Simpan password", { type: "submit", className: "full-width" })}
       </form>`

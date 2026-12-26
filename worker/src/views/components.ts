@@ -28,10 +28,14 @@ export function navLink(href: string, label: string, current: boolean | "true", 
   return `<a href="${esc(href)}" class="nav-link"${current ? ` aria-current="${current === true ? "page" : current}"` : ""}${logout ? ' hx-boost="false"' : ` ${BOOST}`}>${esc(label)}</a>`;
 }
 export function field(id: string, label: string, value: string, opts: { type?: string; placeholder?: string; required?: boolean; optional?: boolean; hint?: string; autocomplete?: string } = {}): string {
+  const input = `<input id="${esc(id)}" name="${esc(id)}" type="${esc(opts.type ?? "text")}" value="${esc(value)}" placeholder="${esc(opts.placeholder ?? "")}" class="input"${opts.required ? " required" : ""}${opts.autocomplete ? ` autocomplete="${esc(opts.autocomplete)}"` : ""}${opts.hint ? ` aria-describedby="${esc(id)}-hint"` : ""} />`;
   return `<div class="field"><label class="label" for="${esc(id)}">${esc(label)}${opts.optional ? ' <span class="optional">(opsional)</span>' : ""}</label>
-    <input id="${esc(id)}" name="${esc(id)}" type="${esc(opts.type ?? "text")}" value="${esc(value)}" placeholder="${esc(opts.placeholder ?? "")}" class="input"${opts.required ? " required" : ""}${opts.autocomplete ? ` autocomplete="${esc(opts.autocomplete)}"` : ""}${opts.hint ? ` aria-describedby="${esc(id)}-hint"` : ""} />
+    ${opts.type === "password" ? `<div class="input-wrap">${input}${reveal(id)}</div>` : input}
     ${opts.hint ? `<p id="${esc(id)}-hint" class="field-hint">${esc(opts.hint)}</p>` : ""}</div>`;
 }
+/** The eye on a password field. Its name stays; aria-pressed says whether the password shows. */
+const reveal = (id: string) =>
+  `<button type="button" class="reveal" data-action="toggle-password" aria-controls="${esc(id)}" aria-pressed="false" aria-label="Tampilkan password"><span class="eye">${icon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}</span><span class="eye-off">${icon('<path d="M9.9 5.2A9.7 9.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M14.1 14.1a3 3 0 0 1-4.2-4.2M3 3l18 18"/>')}</span></button>`;
 export function checkbox(id: string, label: string, checked: boolean): string {
   return `<label class="service-option"><input id="${esc(id)}" name="${esc(id)}" type="checkbox" value="true" class="checkbox" ${checked ? "checked" : ""} />${esc(label)}</label>`;
 }
