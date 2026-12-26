@@ -205,6 +205,37 @@ Public. Logs in an existing contributor.
 
 ---
 
+### POST /api/auth/forgot
+
+Public, 5 per minute per IP. Mails a password-reset link. Only when the `RESEND_API_KEY` secret is set
+(otherwise this route and the `/lupa-password` page answer 404, and *Masuk* shows no link).
+
+**Request Body:** `{ "email": string }`
+
+**Response:** HTML fragment. 200 with the same text whether or not the address has an account, and the
+mail is sent after the response; 400 for an invalid address; 429 over the limit. One mail a minute per
+address (in memory, per Worker instance).
+
+**Side effects:** One mail through Resend when the account exists. The link is
+`/reset-password?token=…`, valid 30 minutes and until the password changes. No table: the token is
+signed over the current password hash with a key derived from `ADMIN_SESSION_SECRET`.
+
+---
+
+### POST /api/auth/reset
+
+Public, 10 per minute per IP. Sets a new password with the link's token.
+
+**Request Body:** `{ "token": string, "password": string }` (password: 8 to 200 characters)
+
+**Response:** HTML fragment. 200 + `HX-Redirect: /login?reset=1`; 400 for a short password or a link
+that is old, changed or already used.
+
+**Side effects:** Updates `users.password_hash` (also the Android app's password) and deletes the
+account's `sessions`.
+
+---
+
 ### POST /api/auth/logout
 
 Public (no auth required to call). Clears the contributor session.

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { app } from "./routes";
 import * as d1 from "./lib/d1";
 import * as r2 from "./lib/r2";
@@ -32,6 +32,8 @@ vi.mock("./lib/d1", () => ({
   createUser: vi.fn(),
   createSession: vi.fn(),
   setPasswordHash: vi.fn(),
+  findPasswordHash: vi.fn(),
+  deleteUserSessions: vi.fn(),
   deleteSession: vi.fn(),
   insertWorkshopD1: vi.fn(),
   toWorkshop: vi.fn((r: any) => ({
@@ -702,5 +704,101 @@ describe("installable web routes", () => {
     const offline = await app.request("/offline", {}, env);
     expect(await offline.text()).toContain("Tidak ada koneksi");
     expect(d1.getSessionUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("lupa password", () => {
+  const mailEnv: Env = { ...env, RESEND_API_KEY: "re_test" };
+  const account = { id: UUID, email: "", password_hash: null as string | null };
+  let run = 0;
+  let pending: Promise<unknown>[] = [];
+  let mail: ReturnType<typeof vi.spyOn>;
+  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as unknown as ExecutionContext;
+  // a fresh address and IP per test, so the limiter of one test never reaches the next
+  const post = (path: string, body: object, e: Env = mailEnv) =>
+    app.request(path, { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": `203.0.113.${run}` }, body: JSON.stringify(body) }, e, ctx);
+  const askLink = async (email = account.email) => {
+    const res = await post("/api/auth/forgot", { email });
+    await Promise.all(pending);
+    return res;
+  };
+  const sentMail = () => JSON.parse((mail.mock.calls[0]![1] as RequestInit).body as string) as { to: string; text: string };
+  const sentLink = () => new URL(/https:\S+/.exec(sentMail().text)![0]);
+  const resetPage = async (token: string) => (await app.request(`/reset-password?token=${encodeURIComponent(token)}`, {}, mailEnv)).text();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    pending = [];
+    account.email = `lupa${++run}@example.com`;
+    account.password_hash = null;
+    mail = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    vi.mocked(d1.findUserByEmail).mockImplementation(async (_env, email) => (email === account.email ? (account as never) : null));
+    vi.mocked(d1.findPasswordHash).mockImplementation(async () => ({ password_hash: account.password_hash }));
+  });
+  afterEach(() => { mail.mockRestore(); vi.useRealTimers(); });
+
+  it("is offered on Masuk only when mail is set up", async () => {
+    expect(await (await app.request("/login", {}, env)).text()).not.toContain("/lupa-password");
+    expect(await (await app.request("/login", {}, mailEnv)).text()).toContain('href="/lupa-password"');
+    expect((await app.request("/lupa-password", {}, env)).status).toBe(404);
+    expect((await post("/api/auth/forgot", { email: account.email }, env)).status).toBe(404);
+    expect(await (await app.request("/lupa-password", {}, mailEnv)).text()).toContain('hx-post="/api/auth/forgot"');
+  });
+
+  it("mails a link that opens the new-password form", async () => {
+    expect((await askLink()).status).toBe(200);
+    expect(sentMail().to).toBe(account.email);
+    expect(sentLink().origin + sentLink().pathname).toBe("https://tambalban.dpdns.org/reset-password");
+    expect(await resetPage(sentLink().searchParams.get("token")!)).toContain('hx-post="/api/auth/reset"');
+  });
+
+  it("answers an unknown email the same way and mails nothing", async () => {
+    const res = await askLink();
+    expect(res.status).toBe(200);
+    expect(mail).toHaveBeenCalledTimes(1);
+    const known = await res.text();
+    mail.mockClear();
+    expect(await (await askLink("tidak-ada@example.com")).text()).toBe(known);
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("mails an address once a minute", async () => {
+    await askLink();
+    expect((await askLink()).status).toBe(200);
+    expect(mail).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a changed link and one older than 30 minutes", async () => {
+    await askLink();
+    const token = sentLink().searchParams.get("token")!;
+    expect(await resetPage(`${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}`)).toContain("tidak berlaku");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 60_000 });
+    expect(await resetPage(token)).toContain("tidak berlaku");
+  });
+
+  it("sets the new password, signs every session out and returns to Masuk", async () => {
+    await askLink();
+    const res = await post("/api/auth/reset", { token: sentLink().searchParams.get("token"), password: "password-baru" });
+    expect(res.headers.get("HX-Redirect")).toBe("/login?reset=1");
+    expect(d1.setPasswordHash).toHaveBeenCalledWith(mailEnv, UUID, "hashed:password-baru");
+    expect(d1.deleteUserSessions).toHaveBeenCalledWith(mailEnv, UUID);
+    expect(await (await app.request("/login?reset=1", {}, mailEnv)).text()).toContain("Password diganti");
+  });
+
+  it("takes a link once: the new password ends it", async () => {
+    await askLink();
+    const token = sentLink().searchParams.get("token");
+    account.password_hash = "hashed:password-baru";
+    const res = await post("/api/auth/reset", { token, password: "password-lain" });
+    expect(res.status).toBe(400);
+    expect(d1.setPasswordHash).not.toHaveBeenCalled();
+  });
+
+  it("refuses a password under 8 characters and leaves the account alone", async () => {
+    await askLink();
+    const res = await post("/api/auth/reset", { token: sentLink().searchParams.get("token"), password: "pendek" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("minimal 8");
+    expect(d1.setPasswordHash).not.toHaveBeenCalled();
   });
 });
