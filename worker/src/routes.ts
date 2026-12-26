@@ -10,7 +10,7 @@ import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdm
 import * as moderation from "./lib/moderation";
 import { rateLimit, clientIp } from "./lib/rate-limit";
 import { readResetToken, resetEnabled, sendResetMail } from "./lib/password-reset";
-import { areaFrom } from "./lib/area";
+import { EDGE_CACHE, areaAt, nominatimHeaders, takeTurn } from "./lib/nominatim";
 import { securityHeaders } from "./lib/security";
 import {
   webSubmissionSchema,
@@ -342,9 +342,6 @@ app.get("/api/workshops", async (c) => {
   }
 });
 
-/** Nominatim's usage policy asks for a User-Agent that names the app. */
-const nominatimHeaders = (env: Env) => ({ "User-Agent": env.NOMINATIM_USER_AGENT ?? "tambalban-web/0.1", Accept: "application/json" });
-
 /**
  * GET /api/geocode
  *
@@ -371,7 +368,8 @@ app.get("/api/geocode", async (c) => {
   url.searchParams.set("limit", "5");
   url.searchParams.set("q", q);
   try {
-    const res = await fetch(url, { headers: nominatimHeaders(c.env) });
+    if (!(await takeTurn(c.env, 4000))) return c.json({ error: "Terlalu banyak permintaan" }, 429);
+    const res = await fetch(url, { headers: nominatimHeaders(c.env), cf: EDGE_CACHE });
     if (!res.ok) return c.json({ error: "Gagal geocode" }, 502);
     const data = (await res.json()) as Array<{ lat: string; lon: string; display_name?: string }>;
     c.header("Cache-Control", "public, max-age=300, s-maxage=600");
@@ -400,22 +398,11 @@ app.get("/api/geocode/reverse", async (c) => {
   if (!(await getD1SessionUser(c))) return c.json({ error: "Harus masuk dulu" }, 401);
   const parsed = pointSchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
-  const url = new URL("https://nominatim.openstreetmap.org/reverse");
-  url.search = new URLSearchParams({
-    format: "jsonv2",
-    zoom: "18",
-    addressdetails: "1",
-    "accept-language": "id",
-    lat: parsed.data.lat.toFixed(3),
-    lon: parsed.data.lon.toFixed(3),
-  }).toString();
   try {
-    // cacheTtlByStatus, not cacheTtl: an error (429, 5xx) must not be served from the cache for a day.
-    const res = await fetch(url, { headers: nominatimHeaders(c.env), cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 86400, "300-599": 0 } } });
-    if (!res.ok) return c.json({ error: "Gagal mencari wilayah" }, 502);
-    const data = (await res.json()) as { address?: Record<string, string> };
+    const area = await areaAt(c.env, parsed.data.lat, parsed.data.lon, 4000);
+    if (!area) return c.json({ error: "Terlalu banyak permintaan" }, 429);
     c.header("Cache-Control", "private, max-age=3600");
-    return c.json(areaFrom(data.address));
+    return c.json(area);
   } catch {
     return c.json({ error: "Gagal mencari wilayah" }, 502);
   }
@@ -649,6 +636,13 @@ app.post("/api/submissions", async (c) => {
 
   // Ticked: the phone is the WhatsApp number. Otherwise `whatsapp` stays as sent.
   const { phone_is_whatsapp, ...data } = parsed.data;
+  // Sent before the pin's area was found, or that lookup failed: look it up here, or leave it empty (F4).
+  if (!data.city || !data.province) {
+    const area = await areaAt(c.env, data.lat, data.lon, 3000).catch(() => null);
+    data.city ||= area?.city ?? undefined;
+    data.district ||= area?.district ?? undefined;
+    data.province ||= area?.province ?? undefined;
+  }
   try {
     await d1.insertWorkshopD1(c.env, user.id, { ...data, whatsapp: phone_is_whatsapp ? data.phone : data.whatsapp });
   } catch {

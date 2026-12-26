@@ -3,6 +3,8 @@ import { appD1 } from "./routes-d1";
 import { SITE_URL } from "./lib/site";
 import type { Env } from "./lib/env";
 
+export { NominatimGate } from "./lib/nominatim";
+
 // appD1 (the D1-backed bearer-token API for Android, Phase 2 of the Supabase -> D1
 // migration — see specs/d1-migration-plan.md) is mounted alongside the existing
 // Supabase-backed app, not merged into it, so it can be removed with a one-line revert

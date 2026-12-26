@@ -82,6 +82,7 @@ Done when: CI green, no behaviour change visible to users except no silent trunc
       missing (missing-data links come with M4); 410 for closed workshops.
 - [x] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m. Done 2026-12-26.
 - [ ] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
+      Script: `worker/scripts/backfill-area.mjs`, which writes SQL to review. There is no audit table yet.
 
 Done when: flows 1–3 in `flows.md` pass the [definition of done](../design/handoff.md#definition-of-done-for-ui-pull-requests);
 performance budget met on Fast 4G. Release 0.4.0.

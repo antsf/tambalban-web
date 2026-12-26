@@ -21,7 +21,8 @@ this site is just another front door onto the shared `tambal_ban` table.
 - Admin gate: shared `ADMIN_PASSWORD` + HMAC-signed cookie, scoped to `/admin/*`. The admin
   queue supports publish/remove, bulk publish/remove, an all-data page with infinite scroll,
   and users + reviews management pages.
-- Nominatim geocoding proxied through `GET /api/geocode` (server sets `User-Agent`, rate-limits).
+- Nominatim geocoding proxied through `GET /api/geocode` (server sets `User-Agent`, rate-limits, and
+  one Durable Object spaces all Nominatim requests 1.1 s apart).
 - Session-aware pages: the header renders the real login state (anonymous / contributor /
   admin) on every page, and logged-in users don't see the login/register forms again.
 - Security headers (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
