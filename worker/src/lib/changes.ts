@@ -199,7 +199,7 @@ export async function rejectChange(env: Env, id: string, reason: string | null):
 /** A contributor's own requests, newest first. `userId` comes from the session, never a request. */
 export async function ownChanges(env: Env, userId: string): Promise<OwnChange[]> {
   const { results } = await env.DB.prepare(
-    `SELECT c.id, c.kind, c.workshop_id, t.name, t.verified, c.status, c.decision_note, c.created_at
+    `SELECT c.id, c.kind, c.workshop_id, t.name, t.verified, c.status, c.decision_note, c.created_at, c.note, c.payload
      FROM change_requests c JOIN tambal_ban t ON t.id = c.workshop_id WHERE c.user_id = ? ORDER BY c.created_at DESC, c.rowid DESC LIMIT 50`,
   )
     .bind(userId)
@@ -216,4 +216,5 @@ export interface PendingChange {
 }
 export interface OwnChange {
   id: string; kind: string; workshop_id: string; name: string; verified: number; status: string; decision_note: string | null; created_at: string;
+  note: string | null; payload: string;
 }

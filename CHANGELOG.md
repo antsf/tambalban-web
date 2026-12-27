@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   engines drop it.
 
 ### Added
+- `/api/v2` routes for the Android app: send a suggestion of any kind, list one's own, and find the
+  workshops a duplicate report may point at.
 - *Sudah tutup?* and *Data ganda?* on a workshop page: report, after sign-in, that a workshop closed or
   moved, or that it is the same as another within 200 m. Nothing changes until an admin takes one off the
   map (*Batalkan terbit*, data kept) or keeps it. No migration needed.

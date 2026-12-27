@@ -1441,7 +1441,7 @@ describe("suggested changes in the views (F5)", () => {
     expect(near).not.toContain("apply_");
     expect(near).not.toContain("Geseran besar");
     expect(at(change.workshop.lat + 0.01)).toContain("Geseran besar");
-    expect(profilPage({ email: "a@x.test", full_name: null, username: null }, false, [], false, [{ id: "1", kind: "location", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-01-01" }])).toContain("Usulan lokasi pin");
+    expect(profilPage({ email: "a@x.test", full_name: null, username: null }, false, [], false, [{ id: "1", kind: "location", note: null, payload: "{}", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-01-01" }])).toContain("Usulan lokasi pin");
   });
 
   it("shows a closure report and a duplicate report, each with its own two answers", () => {
@@ -1465,7 +1465,7 @@ describe("suggested changes in the views (F5)", () => {
 
   it("lists a contributor's requests with the decision, newest first among their submissions", () => {
     const user = { email: "a@x.test", full_name: null, username: null };
-    const own = (over: object) => ({ id: "1", kind: "update", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });
+    const own = (over: object) => ({ id: "1", kind: "update", note: null, payload: "{}", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });
     const html = profilPage(user, false, [{ id: "s-1", name: "Kiriman lama", verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z" }], false, [
       own({ status: "rejected", decision_note: "Nomor <salah>", created_at: "2025-12-01T00:00:00.000Z" }),
       own({ status: "partially_applied" }),
