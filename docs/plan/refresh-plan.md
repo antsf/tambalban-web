@@ -98,8 +98,8 @@ Release 0.5.0.
 
 ## M5a · Admin accounts (S) · F12
 
-- [ ] `users.role`; promote named admins by migration or CLI script; admin routes check the role.
-- [ ] Keep the shared-password login for one release behind a flag, then remove it.
+- [x] `users.role`; promote named admins with a `wrangler d1 execute` command; admin routes check the role.
+- [x] Keep the shared-password login for one release behind a flag (`ADMIN_SHARED_PASSWORD`), then remove it.
 
 ## M5 · Moderation and audit (L) · F6–F10
 

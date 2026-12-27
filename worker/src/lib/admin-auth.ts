@@ -1,5 +1,7 @@
 import type { Context } from "hono";
+import * as d1 from "./d1";
 import type { Env } from "./env";
+import { getUserToken } from "./user-auth";
 
 const COOKIE_NAME = "tb_admin_session";
 const MAX_AGE_SECONDS = 8 * 60 * 60; // bounded session: 8h
@@ -89,10 +91,35 @@ export function clearSessionCookie(): string {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-/** Shared admin gate for both routes.ts (HTML) and routes-d1.ts (JSON) — browser-only
- * HMAC-cookie check, not the bearer-token auth user routes use. */
-export const requireAdmin = (c: Context<{ Bindings: Env }>): Promise<boolean> =>
-  isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET);
+/** Who is acting: an account's id, or null for the shared password, which names nobody. */
+export interface Actor {
+  id: string | null;
+}
+
+/** The signed-in account's id if its role is admin. Null before migration 0006. */
+export async function adminAccount(c: Context<{ Bindings: Env }>): Promise<string | null> {
+  const token = getUserToken(c.req.header("Cookie"));
+  if (!token) return null;
+  try {
+    const user = await d1.getSessionUser(c.env, token);
+    if (!user) return null;
+    const row = await c.env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(user.id).first<{ role: string }>();
+    return row?.role === "admin" ? user.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The shared password stays for one release; set ADMIN_SHARED_PASSWORD to "0" to turn it off (ADR 0003). */
+export const sharedPasswordOn = (env: Env): boolean => env.ADMIN_SHARED_PASSWORD !== "0";
+
+/** Shared admin gate for both routes.ts (HTML) and routes-d1.ts (JSON): a browser cookie, never a bearer token. */
+export async function requireAdmin(c: Context<{ Bindings: Env }>): Promise<Actor | null> {
+  const id = await adminAccount(c);
+  if (id) return { id };
+  if (!sharedPasswordOn(c.env)) return null;
+  return (await isAdmin(c.req.header("Cookie"), c.env.ADMIN_SESSION_SECRET)) ? { id: null } : null;
+}
 
 export async function validateAdminPassword(provided: string, expected: string): Promise<boolean> {
   const key = await crypto.subtle.importKey(

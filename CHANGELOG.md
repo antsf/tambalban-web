@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   engines drop it.
 
 ### Added
+- Admin accounts: a signed-in user with `role = 'admin'` can use the admin pages, and decisions on
+  suggestions record who made them. **Apply D1 migration `0006_admin_role.sql`**, then promote yourself:
+  `npx wrangler d1 execute DB --remote --command "UPDATE users SET role='admin' WHERE email='you@…'"`.
+  Email addresses are not verified, so check the account is yours before promoting it. The shared
+  password still works; set `ADMIN_SHARED_PASSWORD="0"` to turn it off.
 - A closure report now marks the workshop *closed*: its page answers 410 and offers the closest open
   ones. `status` and `closed_at` follow `verified` by trigger. **Apply D1 migration
   `0005_workshop_status.sql`**; until then everything works as before, without the closed state.

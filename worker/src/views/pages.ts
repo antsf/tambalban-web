@@ -617,7 +617,7 @@ export function offlinePage(): string {
 </html>`;
 }
 
-export function adminLoginPage(error?: string): string {
+export function adminLoginPage(error?: string, shared = true): string {
   const err = error ? errorToast(error) : "";
   const body = `
     <div class="mx-auto max-w-sm">
@@ -625,10 +625,11 @@ export function adminLoginPage(error?: string): string {
       <h1 class="font-disp tracking-tight mb-1 text-xl font-semibold">Login admin</h1>
       <p class="mb-6 text-sm text-brand-textSecondary">Hanya untuk peninjau data.</p>
       ${err}
-      <form hx-post="/api/admin/login" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4 rounded-xl border border-brand-divider bg-white p-6">
+      ${shared ? `<form hx-post="/api/admin/login" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4 rounded-xl border border-brand-divider bg-white p-6">
         ${field("password", "Password", "", { type: "password", required: true })}
         <button class="w-full rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk</button>
-      </form>
+      </form>` : ""}
+      <p><a class="pin-link" href="/login?next=/admin">Masuk dengan akun admin</a></p>
     </div>`;
   return layout({ title: "Login admin", active: "admin-login", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }

@@ -1072,7 +1072,7 @@ describe("suggesting a change (F5)", () => {
 
   it("applies the ticked fields and opens the next item", async () => {
     const res = await decide("apply", { apply_phone: "true", apply_services: "true", apply_role: "true", reason: "" });
-    expect(changes.applyChange).toHaveBeenCalledWith(env, REQUEST, ["phone", "services"], undefined);
+    expect(changes.applyChange).toHaveBeenCalledWith(env, REQUEST, ["phone", "services"], undefined, null);
     expect(res.headers.get("HX-Location")).toContain(`/admin?id=${SHOP}&done=applied`);
   });
 
@@ -1085,10 +1085,10 @@ describe("suggesting a change (F5)", () => {
 
   it("rejects with the reason, or none", async () => {
     const res = await decide("reject", { reason: "  Nomor salah " });
-    expect(changes.rejectChange).toHaveBeenCalledWith(env, REQUEST, "Nomor salah");
+    expect(changes.rejectChange).toHaveBeenCalledWith(env, REQUEST, "Nomor salah", null);
     expect(res.headers.get("HX-Location")).toContain("done=rejected");
     await decide("reject", { reason: "   " });
-    expect(changes.rejectChange).toHaveBeenLastCalledWith(env, REQUEST, null);
+    expect(changes.rejectChange).toHaveBeenLastCalledWith(env, REQUEST, null, null);
     vi.mocked(changes.rejectChange).mockResolvedValue(false);
     expect((await decide("reject", {})).status).toBe(409);
   });
