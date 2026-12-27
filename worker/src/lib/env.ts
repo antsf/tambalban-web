@@ -4,6 +4,8 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   ADMIN_PASSWORD: string;
   ADMIN_SESSION_SECRET: string;
+  /** "0" turns the shared-password admin login off, once named admins exist (ADR 0003). */
+  ADMIN_SHARED_PASSWORD?: string;
   /** Password-reset mail goes out through this Gmail account. Either one unset hides "Lupa password?". */
   GMAIL_USER?: string;
   GMAIL_APP_PASSWORD?: string;

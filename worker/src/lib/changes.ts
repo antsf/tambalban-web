@@ -134,28 +134,28 @@ export async function pendingChanges(env: Env): Promise<PendingChange[]> {
  * Moves the pin. City, district and province follow the new point when it can be looked up; a lookup
  * that fails or names nothing leaves them as they are. The street address is the sender's to change.
  */
-async function applyLocation(env: Env, id: string, workshopId: string, { lat, lon }: Point): Promise<"applied" | "gone"> {
+async function applyLocation(env: Env, id: string, workshopId: string, { lat, lon }: Point, actor: string | null): Promise<"applied" | "gone"> {
   const area = await areaAt(env, lat, lon, 4000).catch(() => null);
   const values: Record<string, string | number> = { lat, lon };
   for (const key of ["city", "district", "province"] as const) if (area?.[key]) values[key] = area[key];
-  return (await write(env, id, workshopId, values, "applied")) ? "applied" : "gone";
+  return (await write(env, id, workshopId, values, "applied", actor)) ? "applied" : "gone";
 }
 
 /** The new values, the ones they replaced (audit_log) and the decision, in one transaction. */
-async function write(env: Env, id: string, workshopId: string, values: Record<string, string | number | null>, status: "applied" | "partially_applied"): Promise<boolean> {
+async function write(env: Env, id: string, workshopId: string, values: Record<string, string | number | null>, status: "applied" | "partially_applied", actor: string | null): Promise<boolean> {
   // Column names come from fixed lists in this file, never from the request.
   const columns = Object.keys(values);
   const open = "EXISTS (SELECT 1 FROM change_requests WHERE id = ? AND status = 'pending')";
   const results = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO audit_log (id, actor_kind, action, entity, entity_id, before, after)
-       SELECT ?, 'admin', 'apply_change', 'tambal_ban', id, json_object(${columns.map((c) => `'${c}', ${c}`).join(", ")}), ?
+      `INSERT INTO audit_log (id, actor_id, actor_kind, action, entity, entity_id, before, after)
+       SELECT ?, ?, 'admin', 'apply_change', 'tambal_ban', id, json_object(${columns.map((c) => `'${c}', ${c}`).join(", ")}), ?
        FROM tambal_ban WHERE id = ? AND ${open}`,
-    ).bind(crypto.randomUUID(), JSON.stringify(values), workshopId, id),
+    ).bind(crypto.randomUUID(), actor, JSON.stringify(values), workshopId, id),
     env.DB.prepare(`UPDATE tambal_ban SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ? AND ${open}`)
       .bind(...Object.values(values), workshopId, id),
-    env.DB.prepare("UPDATE change_requests SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'")
-      .bind(status, new Date().toISOString(), id),
+    env.DB.prepare("UPDATE change_requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'")
+      .bind(status, new Date().toISOString(), actor, id),
   ]);
   return results[2]!.meta.changes > 0;
 }
@@ -165,12 +165,12 @@ async function write(env: Env, id: string, workshopId: string, values: Record<st
  * applying a report unpublishes: the workshop itself, or for a duplicate the `target` the admin picked.
  * "gone" when the request was already decided or replaced; "nothing" when no proposed field was ticked.
  */
-export async function applyChange(env: Env, id: string, fields: string[], target?: string): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
+export async function applyChange(env: Env, id: string, fields: string[], target?: string, actor: string | null = null): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
   const request = await env.DB.prepare("SELECT workshop_id, kind, payload FROM change_requests WHERE id = ? AND status = 'pending'")
     .bind(id)
     .first<{ workshop_id: string; kind: string; payload: string }>();
   if (!request) return "gone";
-  if (request.kind === "location") return applyLocation(env, id, request.workshop_id, JSON.parse(request.payload) as Point);
+  if (request.kind === "location") return applyLocation(env, id, request.workshop_id, JSON.parse(request.payload) as Point, actor);
   if (request.kind === "closed" || request.kind === "duplicate") {
     const twin = (JSON.parse(request.payload) as { other_id?: string }).other_id;
     const off = request.kind === "closed" ? request.workshop_id : [request.workshop_id, twin].find((one) => one === target);
@@ -178,7 +178,7 @@ export async function applyChange(env: Env, id: string, fields: string[], target
     // A closure also sets the state the public page reads; before migration 0005 it only unpublishes.
     const closing = request.kind === "closed" && (await hasColumn(env, "tambal_ban", "status"));
     const values: Record<string, string | number> = closing ? { verified: 0, status: "closed", closed_at: new Date().toISOString() } : { verified: 0 };
-    return (await write(env, id, off, values, "applied")) ? "applied" : "gone";
+    return (await write(env, id, off, values, "applied", actor)) ? "applied" : "gone";
   }
   const changes = JSON.parse(request.payload) as ChangeSet;
   const chosen = CHANGE_FIELDS.filter((field) => field in changes && fields.includes(field));
@@ -190,12 +190,12 @@ export async function applyChange(env: Env, id: string, fields: string[], target
     else values[field] = changes[field] ?? null;
   }
   const status = chosen.length === Object.keys(changes).length ? "applied" : "partially_applied";
-  return (await write(env, id, request.workshop_id, values, status)) ? status : "gone";
+  return (await write(env, id, request.workshop_id, values, status, actor)) ? status : "gone";
 }
 
-export async function rejectChange(env: Env, id: string, reason: string | null): Promise<boolean> {
-  const result = await env.DB.prepare("UPDATE change_requests SET status = 'rejected', decision_note = ?, decided_at = ? WHERE id = ? AND status = 'pending'")
-    .bind(reason, new Date().toISOString(), id)
+export async function rejectChange(env: Env, id: string, reason: string | null, actor: string | null = null): Promise<boolean> {
+  const result = await env.DB.prepare("UPDATE change_requests SET status = 'rejected', decision_note = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'")
+    .bind(reason, new Date().toISOString(), actor, id)
     .run();
   return result.meta.changes > 0;
 }

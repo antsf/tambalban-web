@@ -7,7 +7,7 @@ import * as auth from "./lib/auth";
 import * as workshops from "./lib/workshops";
 import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
-import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
+import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin, adminAccount, sharedPasswordOn } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import * as changes from "./lib/changes";
 import { submitChange, twinsOf } from "./lib/submit-change";
@@ -104,7 +104,7 @@ async function getSession(c: Context<{ Bindings: Env }>): Promise<SessionState> 
     getD1SessionUser(c),
     requireAdmin(c),
   ]);
-  return { email: user?.email ?? null, admin };
+  return { email: user?.email ?? null, admin: !!admin };
 }
 
 const adsOn = (env: Env) => env.ADS_ENABLED === "1";
@@ -133,7 +133,7 @@ app.get("/workshops/:id", async (c) => {
 app.get("/workshops/:id/usul/lokasi", async (c) => {
   const id = moderation.parseId(c.req.param("id"));
   const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
-  const session = { email: user?.email ?? null, admin };
+  const session = { email: user?.email ?? null, admin: !!admin };
   if (!id) return c.html(workshopDetailPage(null, session), 404);
   if (!user) return c.redirect(`/login?next=/workshops/${id}/usul/lokasi`);
   try {
@@ -148,7 +148,7 @@ app.get("/workshops/:id/usul/lokasi", async (c) => {
 app.get("/workshops/:id/usul/:report{tutup|ganda}", async (c) => {
   const id = moderation.parseId(c.req.param("id") ?? "");
   const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
-  const session = { email: user?.email ?? null, admin };
+  const session = { email: user?.email ?? null, admin: !!admin };
   if (!id) return c.html(workshopDetailPage(null, session), 404);
   const report = c.req.param("report");
   if (!user) return c.redirect(`/login?next=/workshops/${id}/usul/${report}`);
@@ -167,7 +167,7 @@ app.get("/workshops/:id/usul/:report{tutup|ganda}", async (c) => {
 app.get("/workshops/:id/usul", async (c) => {
   const id = moderation.parseId(c.req.param("id"));
   const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
-  const session = { email: user?.email ?? null, admin };
+  const session = { email: user?.email ?? null, admin: !!admin };
   if (!id) return c.html(workshopDetailPage(null, session), 404);
   if (!user) return c.redirect(`/login?next=/workshops/${id}/usul`);
   try {
@@ -180,7 +180,7 @@ app.get("/workshops/:id/usul", async (c) => {
 });
 
 /** Sign-in can return to Profil or a suggestion form; any other value lands on the add form, so there is no open redirect. */
-const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul(\/(lokasi|tutup|ganda))?)$/i;
+const NEXT_PATH = /^\/(profil|admin|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul(\/(lokasi|tutup|ganda))?)$/i;
 const asNext = (next: unknown) => (typeof next === "string" && NEXT_PATH.test(next) ? next : undefined);
 const returnTo = (next: unknown) => asNext(next) ?? "/submit";
 
@@ -261,7 +261,7 @@ app.get("/profil", async (c) => {
     d1.fetchOwnSubmissionsD1(c.env, user.id).catch(() => null),
     changes.ownChanges(c.env, user.id).catch(() => null),
   ]);
-  return c.html(profilPage(user, await requireAdmin(c), submissions, c.req.query("submitted") === "1", suggestions, c.req.query("usulan") === "1"));
+  return c.html(profilPage(user, !!(await requireAdmin(c)), submissions, c.req.query("submitted") === "1", suggestions, c.req.query("usulan") === "1"));
 });
 
 // ---------- installable web app ----------
@@ -278,7 +278,8 @@ app.get("/submit", async (c) => {
 app.get("/admin/login", async (c) => {
   const s = await getSession(c);
   if (s.admin) return c.redirect("/admin");
-  return c.html(adminLoginPage());
+  const error = s.email ? "Akun ini bukan admin." : undefined;
+  return c.html(adminLoginPage(error, sharedPasswordOn(c.env)));
 });
 
 app.get("/admin", async (c) => {
@@ -764,6 +765,7 @@ app.post("/api/admin/login", async (c) => {
   }
   const parsed = adminLoginSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast("Input tidak valid"), 400);
+  if (!sharedPasswordOn(c.env)) return c.html(errorToast("Masuk dengan akun admin."), 403);
   const ok = await validateAdminPassword(parsed.data.password, c.env.ADMIN_PASSWORD);
   if (!ok) return c.html(errorToast("Password salah."), 401);
   const cookie = await setSessionCookie(c.env.ADMIN_SESSION_SECRET, isSecure(c.req.url));
@@ -782,6 +784,12 @@ app.post("/api/admin/login", async (c) => {
  */
 app.get("/api/admin/logout", async (c) => {
   c.header("Set-Cookie", clearSessionCookie());
+  // Signed in as an admin account: leaving the admin area has to end that session too.
+  const token = getUserToken(c.req.header("Cookie"));
+  if (token && (await adminAccount(c))) {
+    await d1.deleteSession(c.env, token);
+    c.header("Set-Cookie", clearUserTokenCookie(), { append: true });
+  }
   return c.redirect("/admin/login");
 });
 
@@ -919,12 +927,13 @@ const DECIDED = "Usulan ini sudah diganti atau diputuskan. Muat ulang antrean.";
  * @sideeffect Updates one tambal_ban row, inserts one audit_log row, closes the request
  */
 app.post("/api/admin/changes/:id/apply", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   try {
-    const result = await changes.applyChange(c.env, id, changes.CHANGE_FIELDS.filter((field) => body[`apply_${field}`]), typeof body.target === "string" ? body.target : undefined);
+    const result = await changes.applyChange(c.env, id, changes.CHANGE_FIELDS.filter((field) => body[`apply_${field}`]), typeof body.target === "string" ? body.target : undefined, actor.id);
     if (result === "nothing") return c.html(errorToast(body.target === undefined ? "Centang dulu yang mau diterapkan." : "Pilih dulu yang dibatalkan."), 400);
     if (result === "gone") return c.html(errorToast(DECIDED), 409);
     return goTo(c, queuePath(c.req.query("next") ?? "", "applied"));
@@ -947,13 +956,14 @@ app.post("/api/admin/changes/:id/apply", async (c) => {
  * @returns 502 - HTML error toast - update failed
  */
 app.post("/api/admin/changes/:id/reject", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
   try {
-    if (!(await changes.rejectChange(c.env, id, reason || null))) return c.html(errorToast(DECIDED), 409);
+    if (!(await changes.rejectChange(c.env, id, reason || null, actor.id))) return c.html(errorToast(DECIDED), 409);
     return goTo(c, queuePath(c.req.query("next") ?? "", "rejected"));
   } catch {
     return c.html(errorToast("Gagal menolak usulan."), 502);
