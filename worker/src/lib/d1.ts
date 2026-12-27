@@ -563,10 +563,12 @@ export async function unpublishWorkshopD1(env: Env, id: string): Promise<void> {
 }
 
 /** "Missing" means NULL or blank; a number counts if either phone or WhatsApp is filled. */
-const MISSING_SQL = {
+export const MISSING_SQL = {
   nomor: "TRIM(COALESCE(phone, '')) = '' AND TRIM(COALESCE(whatsapp, '')) = ''",
   foto: "TRIM(COALESCE(image_url, '')) = ''",
   alamat: "TRIM(COALESCE(address, '')) = ''",
+  kota: "TRIM(COALESCE(city, '')) = ''",
+  jam: "TRIM(COALESCE(opening_hours, '')) = ''",
 };
 export type MissingField = keyof typeof MISSING_SQL;
 

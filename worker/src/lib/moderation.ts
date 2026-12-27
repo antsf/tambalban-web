@@ -31,7 +31,7 @@ export function listUnverified(env: Env) {
   return d1.fetchUnverifiedD1(env);
 }
 
-const MISSING_BY_FILTER = { "tanpa-nomor": "nomor", "tanpa-foto": "foto", "alamat-kosong": "alamat" } as const;
+const MISSING_BY_FILTER = { "tanpa-nomor": "nomor", "tanpa-foto": "foto", "alamat-kosong": "alamat", "tanpa-kota": "kota", "tanpa-jam": "jam" } as const;
 
 export async function listAllWorkshops(env: Env, query: AdminWorkshopsQuery) {
   const rows = await d1.fetchAllWorkshopsD1(env, {

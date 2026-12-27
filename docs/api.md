@@ -656,6 +656,21 @@ there were more. Without either, the answer is what it was (at most 1000 rows).
 
 ---
 
+### Admin actions added for moderation (web only)
+
+Admin cookie required (an `admin` account, or the shared password). HTML fragments for HTMX.
+
+| Route | Does |
+|---|---|
+| `POST /api/admin/submissions/:id/reject` | Rejects a submission, keeping the row (migration 0005). |
+| `POST /api/admin/workshops/:id/close` | Marks a workshop closed (migration 0005). |
+| `POST /api/admin/riwayat/:id/revert` | Puts one history entry's old values back; 409 if written since. |
+| `POST /api/admin/merge/:keep/:drop` | Merges a duplicate into `keep`; 409 unless both are published. |
+
+Pages: `/admin/riwayat`, `/admin/kualitas`; `/admin?jenis=baru|data|pin|tutup|ganda` filters the queue.
+
+---
+
 ## HTML Pages (not API, served by the same worker)
 
 `/`, `/daftar` (`?q=` words over name, address or area; `saring=telepon,jam`; `dekat=lat,lon`, rounded to

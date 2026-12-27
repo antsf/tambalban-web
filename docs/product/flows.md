@@ -136,7 +136,8 @@ A pin request has no ticks: a map shows *Lama* (orange) and *Usulan*, the distan
 A closure report shows what the sender said (and how many closure reports wait for that workshop);
 a duplicate report shows both entries on a map and asks which one to take off. **Batalkan terbit**
 takes it off the map (data kept, logged; *Tayangkan* in `/admin/data` puts it back). On a closure the button is *Tandai tutup* and the public page answers 410, **Tetap tayang** or
-**Bukan ganda** rejects the report. There is no merge yet.
+**Bukan ganda** rejects the report. *Kualitas data* (`/admin/kualitas`) lists published pairs within 100 m and merges them: the kept entry's
+blanks are filled from the other, reviews move, and the other leaves the map. Reviews do not move back on revert.
 *Pilih beberapa* lists new workshops only. For a new workshop The panel warns about a published workshop within
 100 m and shows the photo, a map with that workshop, and every field. Actions: *Setujui & tayangkan*,
 *Edit dulu* (all fields, pin, services, remove the photo; then *Simpan & tayangkan* or *Simpan saja*)

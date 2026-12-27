@@ -43,7 +43,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   const link = (href: string, label: string, key: string) => navLink(href, label, active === key || (active === "detail" && key === "home" && "true"));
 
   const adminLinks = () =>
-    link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") + link("/admin/riwayat", "Riwayat", "history") +
+    link("/admin", "Antrian", "admin") + link("/admin/data", "Data", "data") + link("/admin/riwayat", "Riwayat", "history") + link("/admin/kualitas", "Kualitas data", "quality") +
     link("/admin/users", "Pengguna", "users") + link("/admin/reviews", "Ulasan", "reviews");
 
   // An admin session gets one way into the admin screens from public pages; they have their own tabs.
