@@ -32,6 +32,12 @@ describe("search", () => {
 });
 
 describe("status follows verified", () => {
+  it("a closed submission is not waiting for review", async () => {
+    await env.DB.prepare("INSERT INTO tambal_ban (id, name, lat, lon, verified, source, status) VALUES (?, 'E tutup', -6.4, 106.79, 0, 'user', 'closed'), (?, 'F antre', -6.4, 106.79, 0, 'user', 'pending')").bind(id(5), id(6)).run();
+    expect((await d1.fetchQueueD1(env)).map((w) => w.name)).toEqual(["F antre"]);
+    expect((await d1.fetchUnverifiedD1(env)).map((w) => w.name)).toEqual(["F antre"]);
+  });
+
   it("through publishing, unpublishing and closing", async () => {
     expect(await state(1)).toEqual({ status: "published", dated: 0 });
     expect(await state(4)).toEqual({ status: "pending", dated: 0 });

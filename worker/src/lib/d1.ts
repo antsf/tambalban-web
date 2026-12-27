@@ -1,3 +1,4 @@
+import { hasColumn } from "./columns";
 import type { Env } from "./env";
 import type { Workshop } from "./supabase";
 
@@ -464,12 +465,16 @@ export interface UnverifiedWorkshopD1 {
   created_at: string;
 }
 
+/** Unverified and not closed: what still waits for an admin. Without 0005 nothing can be closed. */
+const waiting = async (env: Env, t = "") =>
+  `${t}source = 'user' AND ${t}verified = 0${(await hasColumn(env, "tambal_ban", "status")) ? ` AND ${t}status != 'closed'` : ""}`;
+
 /** Admin queue — mirrors fetchUnverifiedSubmissions in supabase.ts (source='user' AND verified=0). */
 export async function fetchUnverifiedD1(env: Env): Promise<UnverifiedWorkshopD1[]> {
   const { results } = await env.DB.prepare(
     `SELECT id, name, lat, lon, address, city, province, district, phone, whatsapp,
             opening_hours, user_id, created_at
-     FROM tambal_ban WHERE source = 'user' AND verified = 0 ORDER BY created_at ASC`,
+     FROM tambal_ban WHERE ${await waiting(env)} ORDER BY created_at ASC`,
   ).all<UnverifiedWorkshopD1>();
   return results;
 }
@@ -486,7 +491,7 @@ const ADMIN_SELECT_D1 = `SELECT ${WORKSHOP_COLUMNS.map((c) => `t.${c}`).join(", 
 /** The web review queue: the same rows as fetchUnverifiedD1, with photo, services and sender. */
 export async function fetchQueueD1(env: Env): Promise<AdminWorkshopD1[]> {
   const { results } = await env.DB.prepare(
-    `${ADMIN_SELECT_D1} WHERE t.source = 'user' AND t.verified = 0 ORDER BY t.created_at ASC`,
+    `${ADMIN_SELECT_D1} WHERE ${await waiting(env, "t.")} ORDER BY t.created_at ASC`,
   ).all<AdminWorkshopD1>();
   return results;
 }
@@ -513,7 +518,7 @@ export async function fetchNearbyPublishedD1(env: Env, id?: string): Promise<Nea
     `SELECT s.id AS for_id, v.id, v.name, v.lat, v.lon FROM tambal_ban s
      JOIN tambal_ban v ON v.verified = 1 AND v.id != s.id
        AND v.lat BETWEEN s.lat - 0.005 AND s.lat + 0.005 AND v.lon BETWEEN s.lon - 0.005 AND s.lon + 0.005
-     WHERE ${id ? "s.id = ?" : "s.source = 'user' AND s.verified = 0"}`,
+     WHERE ${id ? "s.id = ?" : await waiting(env, "s.")}`,
   );
   const { results } = await (id ? statement.bind(id) : statement).all<NearbyRowD1>();
   return results;
