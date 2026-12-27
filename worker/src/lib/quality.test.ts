@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { history } from "./audit";
 import type { Env } from "./env";
-import { merge, quality, trackRecords } from "./quality";
+import { filterCounts, merge, quality, trackRecords } from "./quality";
 import { localD1 } from "./test-d1";
 
 let env: Env;
@@ -28,7 +28,10 @@ describe("data quality", () => {
     const data = await quality(env);
     expect(data.published).toBe(3);
     expect(data.missing).toMatchObject({ kota: 2, nomor: 2, jam: 2, foto: 3 });
-    expect(data.pairs).toMatchObject([{ a: { name: "Ban Ana" }, b: { name: "Ban Anna" }, meters: 11 }]);
+    expect(data.pairs).toMatchObject([{ a: { name: "Ban Ana", phone: "0812", photo: false }, b: { name: "Ban Anna", hours: "24 jam" }, meters: 11, sameName: false }]);
+  });
+  it("counts what each Data filter would list, published or not", async () => {
+    expect(await filterCounts(env)).toMatchObject({ "": 4, "belum-tayang": 1, "tanpa-kota": 3, "tanpa-nomor": 3 });
   });
   it("counts what a sender sent and what was taken", async () => {
     expect((await trackRecords(env, ["ani@example.com", "ani@example.com"])).get("ani@example.com")).toEqual({ sent: 2, accepted: 1 });
