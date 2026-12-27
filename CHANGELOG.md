@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- *Lokasi pin salah?* on a workshop page: drag the pin (or type the coordinates) after sign-in and see
+  how far it moved. Admins compare the old and new spot on a map, with a warning above 200 m, and apply
+  or reject. Applying also looks up city, district and province again. No migration needed.
 - Suggest a change to a published workshop (*Bantu lengkapi*, *Usulkan perubahan*, *Tambah foto*):
   name, address, phone, WhatsApp, hours, services and photo, sent after sign-in. Admins see each field
   beside the current value and apply the ticked ones or reject with a reason; Profil shows the result.

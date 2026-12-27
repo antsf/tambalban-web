@@ -4,7 +4,8 @@ import { BOOST, button, storedPhoto } from "./components";
 export { storedPhoto };
 import { SERVICE_LABELS } from "./pages";
 import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
-import { CHANGE_FIELDS, CHANGE_LABELS, type ChangeField, type PendingChange } from "../lib/changes";
+import { metersBetween } from "../lib/moderation";
+import { CHANGE_FIELDS, CHANGE_LABELS, LARGE_MOVE_M, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
@@ -78,7 +79,7 @@ function changeRow({ id, change }: { id: string; change: PendingChange }, now: D
   const fields = CHANGE_FIELDS.filter((field) => field in change.changes).map((field) => CHANGE_LABELS[field]).join(", ");
   return `<li data-id="${esc(id)}"><a class="queue-item" href="/admin?id=${esc(id)}"${id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
       <span class="queue-name">${esc(change.workshop.name)}</span>
-      <span>Ubah: ${esc(fields)}</span>
+      <span>${change.to ? "Lokasi pin" : `Ubah: ${esc(fields)}`}</span>
       <span class="queue-time">Dikirim ${esc(relativeTime(change.created_at, now))}</span>
       <span class="flags"><span class="flag">Usulan perubahan</span></span>
     </span></a></li>`;
@@ -134,6 +135,9 @@ function reviewData(item: ReviewItem): string {
     .join("")}</dl>`;
 }
 
+const mapsLink = (at: { lat: number; lon: number }, label: string) =>
+  `<a class="back-link" href="https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lon}" target="_blank" rel="noopener">${label} ↗</a>`;
+
 function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
   const close = item.near.filter((n) => n.meters <= DUPLICATE_METERS);
   const duplicate = close[0];
@@ -148,7 +152,7 @@ function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
       ${photoBlock(item)}
       <div class="review-map" data-map="review" data-lat="${item.lat}" data-lon="${item.lon}"${nearData(item)} role="region" aria-label="Peta posisi kiriman"></div>
     </div>
-    <p><a class="back-link" href="https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}" target="_blank" rel="noopener">Buka di Google Maps ↗</a></p>
+    <p>${mapsLink(item, "Buka di Google Maps")}</p>
     ${reviewData(item)}
     <div class="review-foot">
       <div class="review-actions">
@@ -186,16 +190,21 @@ function changePanel(change: PendingChange, nextId: string, now: Date): string {
       <label class="service-option"><input type="checkbox" class="checkbox" name="apply_${field}" value="true" checked aria-describedby="diff-${field}" />${CHANGE_LABELS[field]}</label>
       <dl id="diff-${field}"><div><dt>Sekarang</dt><dd>${changeValue(field, current(field), w.name)}</dd></div><div><dt>Usulan</dt><dd>${changeValue(field, change.changes[field], w.name)}</dd></div></dl>
     </li>`).join("");
+  const moved = change.to ? Math.round(metersBetween(w.lat, w.lon, change.to.lat, change.to.lon)) : 0;
+  const what = change.to ? `${moved > LARGE_MOVE_M ? `<div class="duplicate"><p><strong>Geseran besar.</strong> Periksa apakah masih bengkel yang sama.</p></div>` : ""}
+    <div class="review-map" data-map="compare" data-lat="${change.to.lat}" data-lon="${change.to.lon}" data-old-lat="${w.lat}" data-old-lon="${w.lon}" role="region" aria-label="Peta posisi lama dan usulan"></div>
+    <p>Dipindah <strong>${moved} m</strong>. ${mapsLink(change.to, "Buka titik usulan di Google Maps")}</p>`
+    : "";
   return `<form class="review" aria-labelledby="review-title" hx-post="/api/admin/changes/${id}/apply?next=${esc(nextId)}" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
-    <header><h2 id="review-title">${esc(w.name)}</h2><p>Usulan perubahan. ${sentLine(change, now)}</p></header>
+    <header><h2 id="review-title">${esc(w.name)}</h2><p>${change.to ? "Usulan lokasi pin" : "Usulan perubahan"}. ${sentLine(change, now)}</p></header>
     ${w.verified ? "" : `<div class="duplicate"><p><strong>Bengkel ini tidak tayang.</strong> Menerapkan usulan tidak menayangkannya.</p></div>`}
     <p><a class="back-link" href="/workshops/${esc(w.id)}" target="_blank" rel="noopener">Lihat halaman bengkel ↗</a></p>
     ${change.note ? `<p class="change-note"><strong>Catatan pengirim:</strong> ${esc(change.note)}</p>` : ""}
-    <fieldset class="change-list"><legend>Centang yang mau diterapkan</legend><ul>${fields}</ul></fieldset>
+    ${what || `<fieldset class="change-list"><legend>Centang yang mau diterapkan</legend><ul>${fields}</ul></fieldset>`}
     <div class="field"><label class="label" for="reason">Alasan kalau ditolak <span class="optional">(opsional, dibaca pengirim)</span></label>
       <textarea id="reason" name="reason" class="textarea" rows="2" maxlength="500"></textarea></div>
     <div class="review-foot"><div class="review-actions">
-      <button type="submit" class="btn" data-variant="primary">Terapkan yang dicentang</button>
+      <button type="submit" class="btn" data-variant="primary">${change.to ? "Terapkan lokasi baru" : "Terapkan yang dicentang"}</button>
       <button type="button" class="btn" data-variant="outline" hx-post="/api/admin/changes/${id}/reject?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">Tolak</button>
     </div></div>
   </form>`;

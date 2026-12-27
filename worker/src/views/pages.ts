@@ -3,7 +3,7 @@ import { BOOST, adSlot, appBanner, backLink, button, icon, notice, pageHeading, 
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import type { ListFilter, OwnSubmissionRow } from "../lib/d1";
-import { sameNumber, type ChangeSet, type OwnChange } from "../lib/changes";
+import { sameNumber, type ChangeSet, type OwnChange, type Point } from "../lib/changes";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -137,7 +137,7 @@ export function workshopDetailPage(
   ].join("");
   const at = point ? ` data-lat="${w.lat}" data-lon="${w.lon}"` : "";
 
-  // "Laporkan tutup atau lokasi salah" arrives with those kinds of change request (F5).
+  // Reporting a closed or duplicate workshop arrives with those kinds of change request (F5).
   const suggest = `/workshops/${esc(w.id)}/usul`;
   // In the column on a wide screen, over the map on a phone: CSS shows one of the two.
   const addPhoto = (attrs: string) => `<a ${attrs} href="${suggest}#foto" ${BOOST}>${icon(CAMERA, 20)}Tambah foto</a>`;
@@ -155,6 +155,7 @@ export function workshopDetailPage(
         <div class="contact-links aksi action-bar">${actions}</div>
         <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress><a class="btn suggest-link" data-variant="outline" href="${suggest}" ${BOOST}>${gaps.length ? "Bantu lengkapi" : "Usulkan perubahan"}</a></div>
         ${photo ? "" : addPhoto('class="btn add-photo" data-variant="outline"')}
+        ${point ? `<a class="pin-link" href="${suggest}/lokasi" ${BOOST}>Lokasi pin salah?</a>` : ""}
         ${ads ? adSlot() : ""}
       </div>
       ${photo || !map ? map : `<div class="detail-map-wrap">${map}${addPhoto('class="map-photo-link"')}</div>`}
@@ -354,6 +355,7 @@ export function changePage(w: Workshop, pending: { changes: ChangeSet; note: str
     <div class="auth-page">
       ${backLink(`/workshops/${w.id}`)}
       ${pageHeading("Usulkan perubahan", w.name)}
+      <a class="pin-link" href="/workshops/${esc(w.id)}/usul/lokasi" ${BOOST}>Pin di peta salah? Geser pin</a>
       ${pending ? notice("Usulanmu sebelumnya masih menunggu diperiksa. Kalau kamu kirim lagi, yang baru menggantikannya.", "success") : ""}
       <form hx-post="/api/workshops/${esc(w.id)}/changes" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]" class="card form-card">
         ${field("name", "Nama bengkel", value("name"), { required: true, autocomplete: "off" })}
@@ -382,6 +384,37 @@ export function changePage(w: Workshop, pending: { changes: ChangeSet; note: str
       </form>
     </div>`;
   return layout({ title: "Usulkan perubahan", active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+/** "Lokasi pin salah" (F5): the published pin stays on the map, the new one is dragged from it. */
+export function pinChangePage(w: Workshop, pending: { point: Point; note: string | null } | null, session: PageSession): string {
+  const at = pending?.point ?? { lat: w.lat, lon: w.lon };
+  const body = `
+    <div class="auth-page">
+      ${backLink(`/workshops/${w.id}`)}
+      ${pageHeading("Lokasi pin salah", w.name)}
+      ${pending ? notice("Usulan lokasimu sebelumnya masih menunggu diperiksa. Kalau kamu kirim lagi, yang baru menggantikannya.", "success") : ""}
+      <form hx-post="/api/workshops/${esc(w.id)}/changes" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]" class="card form-card">
+        <input type="hidden" name="kind" value="location" />
+        <div>
+          <p class="field-hint">Geser pin atau ketuk peta di posisi bengkel yang benar.</p>
+          <div class="review-map" data-map="picker" data-pin="ban-pin" data-zoom="17" data-draggable data-lat="${at.lat}" data-lon="${at.lon}" data-old-lat="${w.lat}" data-old-lon="${w.lon}" role="region" aria-label="Peta posisi bengkel"></div>
+          <p id="pin-moved" class="pin-moved" aria-live="polite"></p>
+          <p id="pick-note" class="field-hint"></p>
+        </div>
+        <div class="pin-coords">
+          ${field("lat", "Latitude", String(at.lat), { autocomplete: "off" })}
+          ${field("lon", "Longitude", String(at.lon), { autocomplete: "off" })}
+        </div>
+        <div class="field">
+          <label class="label" for="note">Catatan untuk admin <span class="optional">(opsional)</span></label>
+          <textarea id="note" name="note" class="textarea" rows="3" maxlength="500">${esc(pending?.note ?? "")}</textarea>
+        </div>
+        <p class="field-hint">Admin memeriksanya sebelum pin dipindah.</p>
+        ${button("Kirim usulan", { type: "submit", className: "full-width" })}
+      </form>
+    </div>`;
+  return layout({ title: "Lokasi pin salah", active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 /** What /daftar found; `null` means nothing was asked yet (no word, point or filter). */
@@ -478,7 +511,7 @@ export function profilPage(
   const suggestion = (change: OwnChange) => {
     const [tone, label] = DECISIONS[change.status] ?? DECISIONS.pending!;
     const reason = change.status === "rejected" && change.decision_note ? `<span class="kiriman-reason">Alasan: ${esc(change.decision_note)}</span>` : "";
-    const inside = `<span class="kiriman-name">${esc(change.name)}<small>Usulan perubahan</small></span><span class="status${tone}">${label}</span>${reason}`;
+    const inside = `<span class="kiriman-name">${esc(change.name)}<small>${change.kind === "location" ? "Usulan lokasi pin" : "Usulan perubahan"}</small></span><span class="status${tone}">${label}</span>${reason}`;
     return change.verified ? `<li><a href="/workshops/${esc(change.workshop_id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
   };
   // One list, newest first: added workshops and suggested changes.

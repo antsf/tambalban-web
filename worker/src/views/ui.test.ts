@@ -1402,7 +1402,7 @@ describe("password fields", () => {
 
 describe("suggested changes in the views (F5)", () => {
   const change = {
-    id: "77777777-7777-4777-8777-000000000001", sender_email: "a@x.test", note: "<b>buka</b>", created_at: "2025-01-01T00:00:00.000Z",
+    id: "77777777-7777-4777-8777-000000000001", kind: "update" as const, sender_email: "a@x.test", note: "<b>buka</b>", created_at: "2025-01-01T00:00:00.000Z",
     changes: { phone: "0899", opening_hours: null, services: ["car_tyres" as const] },
     workshop: { ...submission, verified: true, phone: "0811", opening_hours: "24 jam" },
   };
@@ -1430,9 +1430,23 @@ describe("suggested changes in the views (F5)", () => {
     expect(failed).toContain(`data-id="${submission.id}"`);
   });
 
+  it("shows a pin request on a map, old and new, and warns about a large move", () => {
+    const at = (lat: number) => adminQueuePage([], { suggestions: [{ ...change, kind: "location" as const, changes: {}, to: { lat, lon: change.workshop.lon } }] }, NOW);
+    const near = at(change.workshop.lat + 0.0005);
+    expect(near).toContain("<span>Lokasi pin</span>");
+    expect(near).toContain(`data-map="compare" data-lat="${change.workshop.lat + 0.0005}"`);
+    expect(near).toContain(`data-old-lat="${change.workshop.lat}"`);
+    expect(near).toContain("Dipindah <strong>56 m</strong>");
+    expect(near).toContain("Terapkan lokasi baru");
+    expect(near).not.toContain("apply_");
+    expect(near).not.toContain("Geseran besar");
+    expect(at(change.workshop.lat + 0.01)).toContain("Geseran besar");
+    expect(profilPage({ email: "a@x.test", full_name: null, username: null }, false, [], false, [{ id: "1", kind: "location", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-01-01" }])).toContain("Usulan lokasi pin");
+  });
+
   it("lists a contributor's requests with the decision, newest first among their submissions", () => {
     const user = { email: "a@x.test", full_name: null, username: null };
-    const own = (over: object) => ({ id: "1", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });
+    const own = (over: object) => ({ id: "1", kind: "update", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });
     const html = profilPage(user, false, [{ id: "s-1", name: "Kiriman lama", verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z" }], false, [
       own({ status: "rejected", decision_note: "Nomor <salah>", created_at: "2025-12-01T00:00:00.000Z" }),
       own({ status: "partially_applied" }),

@@ -372,6 +372,22 @@ if (contributor && adminSession) {
   check("Profil shows it was applied", /Usulan perubahan[\s\S]*?Diterapkan/.test((await get("/profil", { cookie: contributor })).text));
   const again = await post(`/api/admin/changes/${request}/apply`, JSON.stringify({ apply_phone: "true" }), { cookie: adminSession });
   check("a second apply does nothing (409)", again.status === 409, `status=${again.status}`);
+
+  check("its page offers to fix the pin", (await get(`/workshops/${waiting}`)).text.includes(`href="/workshops/${waiting}/usul/lokasi"`));
+  const pinForm = await get(`/workshops/${waiting}/usul/lokasi`, { cookie: contributor });
+  const at = pinForm.text.match(/data-old-lat="([^"]+)" data-old-lon="([^"]+)"/);
+  check("the pin form starts at the published point", pinForm.status === 200 && !!at);
+  const unmoved = await post(`/api/workshops/${waiting}/changes`, JSON.stringify({ kind: "location", lat: at?.[1], lon: at?.[2] }), { cookie: contributor });
+  check("an unmoved pin is refused (400)", unmoved.status === 400, `status=${unmoved.status}`);
+  const lat = (Number(at?.[1]) + 0.003).toFixed(6);
+  const moved = await post(`/api/workshops/${waiting}/changes`, JSON.stringify({ kind: "location", lat, lon: at?.[2] }), { cookie: contributor });
+  check("a moved pin is accepted", moved.status === 200, `status=${moved.status}`);
+  const pinRequest = item((await get("/admin", { cookie: adminSession })).text, "Lokasi pin");
+  const compare = await get(`/admin?id=${pinRequest}`, { cookie: adminSession });
+  check("the admin sees old and new on a map, with the distance", compare.text.includes('data-map="compare"') && /Dipindah <strong>33\d m/.test(compare.text) && compare.text.includes("Terapkan lokasi baru"));
+  const movedApplied = await post(`/api/admin/changes/${pinRequest}/apply`, "{}", { cookie: adminSession });
+  check("the admin applies the new pin", movedApplied.status === 200, `status=${movedApplied.status}`);
+  check("the public page is at the new point", (await get(`/workshops/${waiting}`)).text.includes(`data-lat="${Number(lat)}"`));
 } else {
   check("suggest a change — skipped (no sessions)", false, "missing contributor or admin session");
 }

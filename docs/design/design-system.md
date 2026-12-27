@@ -135,6 +135,7 @@ Renderers live in `worker/src/views/components.ts`. "New" means designed in the 
 | Missing-data link | Exists (workshop page) | gaps, complete | An outline button in the completeness box: *Bantu lengkapi*, or *Usulkan perubahan*. Opens the suggestion form |
 | Add photo | Exists (workshop page) | no photo only | Outline button: on the map on phones, under the completeness box from 960 px |
 | Change review row | Exists (admin) | ticked, unticked | Field name with a checkbox, then *Sekarang* and *Usulan* side by side; photos as thumbnails |
+| Pin move | Exists (suggest, admin review) | unmoved, moved, large move | Old spot: hollow orange marker labelled *Lama*; new: the pin (*Usulan* in review). Distance in metres. Labels, not color alone |
 | Pin picker | Exists (add) | unset, set, possible duplicate | The pin stays at the map's centre and the map moves under it |
 | Photo field | Exists (add) | empty, uploading, uploaded, failed | Dashed box with the advice in it; first field of step 2 |
 | Submission row | Exists (Profil) | published (link), waiting | The status is a chip with text |

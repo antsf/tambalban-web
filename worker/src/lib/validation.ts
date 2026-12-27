@@ -78,6 +78,14 @@ export const changeSchema = workshopFields
   })
   .extend({ phone_is_whatsapp: z.boolean().or(z.stringbool()).optional(), note: optionalText(500) });
 
+/** An emptied box must not pass as 0: latitude 0 is inside Indonesia. */
+const coordinate = (message: string) => z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number(message));
+
+/** "Lokasi pin salah" (F5): the new point and a note. */
+export const locationChangeSchema = z
+  .object({ lat: coordinate("Latitude harus berupa angka"), lon: coordinate("Longitude harus berupa angka"), note: optionalText(500) })
+  .refine(insideIndonesia, outsideMessage);
+
 /** A pin to reverse geocode (the add form). */
 export const pointSchema = z.object({ lat: z.coerce.number(), lon: z.coerce.number() }).refine(insideIndonesia, outsideMessage);
 
