@@ -124,7 +124,7 @@ export const adminDataQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional().default(0),
 });
 
-export const DATA_FILTERS = ["belum-tayang", "tanpa-nomor", "tanpa-foto", "alamat-kosong"] as const;
+export const DATA_FILTERS = ["belum-tayang", "tanpa-nomor", "tanpa-foto", "alamat-kosong", "tanpa-kota", "tanpa-jam"] as const;
 /** The web Data page only; /api/v2 keeps adminDataQuerySchema. */
 export const adminDataViewSchema = adminDataQuerySchema.extend({ filter: z.enum(DATA_FILTERS).optional() });
 

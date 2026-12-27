@@ -11,6 +11,7 @@ import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin, adminAccount, sharedPasswordOn } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
+import * as quality from "./lib/quality";
 import * as changes from "./lib/changes";
 import { submitChange, twinsOf } from "./lib/submit-change";
 import { rateLimit, clientIp } from "./lib/rate-limit";
@@ -51,7 +52,7 @@ import {
 } from "./views/pages";
 import { serviceWorkerSource } from "./views/service-worker";
 import { BUILD_ID } from "./lib/version";
-import { adminQueuePage, adminHistoryPage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
+import { adminQueuePage, adminHistoryPage, adminQualityPage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
@@ -289,9 +290,21 @@ app.get("/admin", async (c) => {
   try {
     // A failed read of suggestions (say, before its migration) must not take the submissions down with it.
     const [items, suggestions] = await Promise.all([moderation.reviewQueue(c.env), changes.pendingChanges(c.env).catch(() => null)]);
-    return c.html(adminQueuePage(items, { canReject: await hasColumn(c.env, "tambal_ban", "status"), id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done"), suggestions }));
+    const senders = [...items, ...(suggestions ?? [])].flatMap((one) => (one.sender_email ? [one.sender_email] : []));
+    // The record is a help, not a condition for reviewing.
+    const records = await quality.trackRecords(c.env, senders).catch(() => undefined);
+    return c.html(adminQueuePage(items, { records, kind: c.req.query("jenis"), canReject: await hasColumn(c.env, "tambal_ban", "status"), id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done"), suggestions }));
   } catch {
     return c.html(errorToast("Gagal memuat antrian."), 500);
+  }
+});
+
+app.get("/admin/kualitas", async (c) => {
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
+  try {
+    return c.html(adminQualityPage(await quality.quality(c.env), c.req.query("done")));
+  } catch {
+    return c.html(errorToast("Gagal memuat data."), 500);
   }
 });
 
@@ -1100,6 +1113,21 @@ app.post("/api/admin/workshops/:id/close", async (c) => {
     return goTo(c, "/admin/data?done=closed");
   } catch {
     return c.html(errorToast("Gagal menandai tutup."), 502);
+  }
+});
+
+/** Admin-only. Merges a duplicate into the entry that stays. */
+app.post("/api/admin/merge/:keep/:drop", async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  const keep = moderation.parseId(c.req.param("keep"));
+  const drop = moderation.parseId(c.req.param("drop"));
+  if (!keep || !drop) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    if ((await quality.merge(c.env, actor, keep, drop)) === "gone") return c.html(errorToast("Salah satunya sudah tidak tayang."), 409);
+    return goTo(c, "/admin/kualitas?done=merged");
+  } catch {
+    return c.html(errorToast("Gagal menggabungkan."), 502);
   }
 });
 

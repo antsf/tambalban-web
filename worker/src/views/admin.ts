@@ -8,13 +8,14 @@ import { metersBetween } from "../lib/moderation";
 import { CHANGE_FIELDS, CHANGE_LABELS, CLOSED_STATES, LARGE_MOVE_M, REQUEST_TITLES, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
 import type { LogEntry } from "../lib/audit";
+import type { Pair, Quality, TrackRecord } from "../lib/quality";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
 const REJECT_TEXT = "Kiriman tidak tayang dan keluar dari antrian. Datanya tetap tersimpan dan bisa ditayangkan lagi dari Data.";
 const CLOSE_TEXT = "Bengkel ini hilang dari peta, dan halamannya mengatakan sudah tutup. Datanya tetap tersimpan.";
 const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
 /** Messages shown after a redirect, keyed by the `done` query value. */
-const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."]]);
+const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."], ["merged", "Digabungkan."]]);
 const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
 
 const blank = (value: string | null | undefined) => !value?.trim();
@@ -58,8 +59,10 @@ function confirmSheet(id: string, title: string, text: string, confirm: string, 
   </dialog>`;
 }
 
-const sentLine = (item: Pick<ReviewItem, "created_at" | "sender_email">, now: Date) =>
-  `Dikirim ${esc(relativeTime(item.created_at, now))}${item.sender_email ? ` oleh ${esc(item.sender_email)}` : ""}`;
+const sentLine = (item: Pick<ReviewItem, "created_at" | "sender_email">, now: Date, records?: Map<string, TrackRecord>) => {
+  const record = item.sender_email ? records?.get(item.sender_email) : undefined;
+  return `Dikirim ${esc(relativeTime(item.created_at, now))}${item.sender_email ? ` oleh ${esc(item.sender_email)}` : ""}${record ? ` · ${record.sent} kiriman, ${record.accepted} diterima` : ""}`;
+};
 
 function photoBlock(item: ReviewItem): string {
   const photo = storedPhoto(item.image_url);
@@ -78,9 +81,9 @@ function nearData(item: ReviewItem): string {
 /** What waits for a decision: a new workshop, or a change to one on the map. */
 type Entry = { id: string; created_at: string; item: ReviewItem; change?: undefined } | { id: string; created_at: string; change: PendingChange; item?: undefined };
 
-function changeRow({ id, change }: { id: string; change: PendingChange }, now: Date, currentId?: string): string {
+function changeRow({ id, change }: { id: string; change: PendingChange }, now: Date, currentId?: string, keep = ""): string {
   const fields = CHANGE_FIELDS.filter((field) => field in change.changes).map((field) => CHANGE_LABELS[field]).join(", ");
-  return `<li data-id="${esc(id)}"><a class="queue-item" href="/admin?id=${esc(id)}"${id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
+  return `<li data-id="${esc(id)}"><a class="queue-item" href="/admin?id=${esc(id)}${keep}"${id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
       <span class="queue-name">${esc(change.workshop.name)}</span>
       <span>${change.to ? "Lokasi pin" : change.kind === "closed" ? "Dilaporkan tutup" : change.kind === "duplicate" ? "Dilaporkan ganda" : `Ubah: ${esc(fields)}`}</span>
       <span class="queue-time">Dikirim ${esc(relativeTime(change.created_at, now))}</span>
@@ -88,10 +91,15 @@ function changeRow({ id, change }: { id: string; change: PendingChange }, now: D
     </span></a></li>`;
 }
 
-function queueList(entries: Entry[], now: Date, opts: { currentId?: string; selecting?: boolean; failed?: boolean } = {}): string {
+/** [query value, entry kind, label] */
+const KINDS = [["baru", "new", "Bengkel baru"], ["data", "update", "Usulan data"], ["pin", "location", "Pin"], ["tutup", "closed", "Tutup"], ["ganda", "duplicate", "Ganda"]] as const;
+
+function queueList(entries: Entry[], now: Date, opts: { currentId?: string; selecting?: boolean; failed?: boolean; chips?: string; kind?: string } = {}): string {
+  // shortcut: the filter holds while browsing; a decision returns to the whole queue.
+  const keep = opts.kind ? `&jenis=${opts.kind}` : "";
   const rows = entries
     .map((entry) => {
-      if (entry.change) return changeRow(entry, now, opts.currentId);
+      if (entry.change) return changeRow(entry, now, opts.currentId, keep);
       const item = entry.item;
       const photo = storedPhoto(item.image_url);
       const summary = `<span class="queue-text">
@@ -102,7 +110,7 @@ function queueList(entries: Entry[], now: Date, opts: { currentId?: string; sele
         </span>${photo ? `<img src="${esc(photo)}" alt="" width="72" height="72" loading="lazy" />` : ""}`;
       return opts.selecting
         ? `<li data-id="${esc(item.id)}"><label class="queue-item"><input type="checkbox" class="q-cb checkbox" data-id="${esc(item.id)}" aria-label="Pilih ${esc(item.name)}" />${summary}</label></li>`
-        : `<li data-id="${esc(item.id)}"><a class="queue-item" href="/admin?id=${esc(item.id)}"${item.id === opts.currentId ? ' aria-current="true"' : ""} ${BOOST}>${summary}</a></li>`;
+        : `<li data-id="${esc(item.id)}"><a class="queue-item" href="/admin?id=${esc(item.id)}${keep}"${item.id === opts.currentId ? ' aria-current="true"' : ""} ${BOOST}>${summary}</a></li>`;
     })
     .join("");
   const bulk = `<div id="bulk-bar" class="bulk-bar hidden">
@@ -117,6 +125,7 @@ function queueList(entries: Entry[], now: Date, opts: { currentId?: string; sele
       <div><h1>Antrian</h1><p id="queue-count">${entries.length} menunggu, terlama dulu</p></div>
       <a class="back-link" href="${opts.selecting ? "/admin" : "/admin?pilih=1"}" ${BOOST}>${opts.selecting ? "Selesai" : "Pilih beberapa"}</a>
     </header>
+    ${opts.chips ?? ""}
     ${opts.selecting ? bulk : ""}
     ${opts.failed ? FAILED : ""}
     <ul id="queue">${rows}</ul>
@@ -141,12 +150,12 @@ function reviewData(item: ReviewItem): string {
 const mapsLink = (at: { lat: number; lon: number }, label: string) =>
   `<a class="back-link" href="https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lon}" target="_blank" rel="noopener">${label} ↗</a>`;
 
-function reviewPanel(item: ReviewItem, nextId: string, now: Date, canReject = false): string {
+function reviewPanel(item: ReviewItem, nextId: string, now: Date, canReject = false, records?: Map<string, TrackRecord>): string {
   const close = item.near.filter((n) => n.meters <= DUPLICATE_METERS);
   const duplicate = close[0];
   const id = esc(item.id);
   return `<section class="review" aria-labelledby="review-title">
-    <header><h2 id="review-title">${esc(item.name)}</h2><p>${sentLine(item, now)}</p></header>
+    <header><h2 id="review-title">${esc(item.name)}</h2><p>${sentLine(item, now, records)}</p></header>
     ${duplicate ? `<div class="duplicate">
       <p><strong>Mungkin ganda.</strong> ${esc(duplicate.name)} sudah tayang ${Math.round(duplicate.meters)} m dari sini.${close.length > 1 ? ` Ada ${close.length - 1} lagi dalam ${DUPLICATE_METERS} m.` : ""}</p>
       <a href="/workshops/${esc(duplicate.id)}" target="_blank" rel="noopener">Lihat ${esc(duplicate.name)} ↗</a>
@@ -208,7 +217,7 @@ function reportBody(change: PendingChange, closures: number): string {
     <fieldset class="change-list"><legend>Yang dibatalkan terbit</legend><ul>${entry(w, true)}${entry(other, false)}</ul></fieldset>`;
 }
 
-function changePanel(change: PendingChange, nextId: string, now: Date, closures = 1): string {
+function changePanel(change: PendingChange, nextId: string, now: Date, closures = 1, records?: Map<string, TrackRecord>): string {
   const w = change.workshop;
   const id = esc(change.id);
   const current = (field: ChangeField) => field === "services" ? SERVICE_LABELS.filter(([key]) => w[key]).map(([key]) => key) : w[field];
@@ -224,7 +233,7 @@ function changePanel(change: PendingChange, nextId: string, now: Date, closures 
     <p>Dipindah <strong>${moved} m</strong>. ${mapsLink(change.to, "Buka titik usulan di Google Maps")}</p>`
     : report ? reportBody(change, closures) : "";
   return `<form class="review" aria-labelledby="review-title" hx-post="/api/admin/changes/${id}/apply?next=${esc(nextId)}" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
-    <header><h2 id="review-title">${esc(w.name)}</h2><p>${REQUEST_TITLES[change.kind]}. ${sentLine(change, now)}</p></header>
+    <header><h2 id="review-title">${esc(w.name)}</h2><p>${REQUEST_TITLES[change.kind]}. ${sentLine(change, now, records)}</p></header>
     ${w.verified ? "" : `<div class="duplicate"><p><strong>Bengkel ini tidak tayang.</strong> Keputusan di sini tidak menayangkannya.</p></div>`}
     <p><a class="back-link" href="/workshops/${esc(w.id)}" target="_blank" rel="noopener">Lihat halaman bengkel ↗</a></p>
     ${change.note ? `<p class="change-note"><strong>Catatan pengirim:</strong> ${esc(change.note)}</p>` : ""}
@@ -245,7 +254,7 @@ function nextAfter(items: Array<{ id: string }>, index: number): string {
 
 export function adminQueuePage(
   items: ReviewItem[],
-  view: { id?: string; selecting?: boolean; done?: string; suggestions?: PendingChange[] | null; canReject?: boolean } = {},
+  view: { id?: string; selecting?: boolean; done?: string; suggestions?: PendingChange[] | null; canReject?: boolean; records?: Map<string, TrackRecord>; kind?: string } = {},
   now = new Date(),
 ): string {
   let body: string;
@@ -256,7 +265,17 @@ export function adminQueuePage(
     ...items.map((item) => ({ id: item.id, created_at: item.created_at, item })),
     ...(view.selecting ? [] : view.suggestions ?? []).map((change) => ({ id: change.id, created_at: change.created_at, change })),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  if (!entries.length) {
+  const kindOf = (entry: Entry) => (entry.change ? entry.change.kind : "new");
+  const kind = view.selecting ? undefined : KINDS.find(([slug]) => slug === view.kind);
+  const chips = view.selecting || !entries.length ? "" : `<nav class="queue-kinds" aria-label="Saring antrian">${[["", "", "Semua"] as const, ...KINDS].map(([slug, key, label]) => {
+    const count = key ? entries.filter((entry) => kindOf(entry) === key).length : entries.length;
+    return count ? `<a href="/admin${slug ? `?jenis=${slug}` : ""}"${(kind?.[0] ?? "") === slug ? ' aria-current="true"' : ""} ${BOOST}>${label} (${count})</a>` : "";
+  }).join("")}</nav>`;
+  if (kind) entries.splice(0, entries.length, ...entries.filter((entry) => kindOf(entry) === kind[1]));
+  if (!entries.length && kind) {
+    body = `${flash(view.done)}<div class="queue-done"><h1>Tidak ada lagi</h1><p>Tidak ada yang menunggu di jenis ini.</p>
+      <a class="btn" data-variant="primary" href="/admin" ${BOOST}>Lihat semua antrian</a></div>`;
+  } else if (!entries.length) {
     body = `${flash(view.done)}${failed ? FAILED : ""}<div class="queue-done"><h1>Antrian kosong</h1>
       <p>Semua kiriman sudah ditinjau. Sambil menunggu, rapikan data yang masih bolong.</p>
       <a class="btn" data-variant="primary" href="/admin/data?filter=tanpa-nomor" ${BOOST}>Lihat data tanpa nomor</a></div>`;
@@ -269,8 +288,8 @@ export function adminQueuePage(
     const gone = view.id && found < 0 ? errorToast("Kiriman itu sudah tidak ada di antrian.") : "";
     const entry = entries[index]!;
     body = `${flash(view.done)}${gone}<div class="queue-layout" data-view="${found >= 0 ? "review" : "list"}">
-      ${queueList(entries, now, { currentId: entry.id, failed })}
-      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now, entries.filter((one) => one.change?.kind === "closed" && one.change.workshop.id === entry.change.workshop.id).length) : reviewPanel(entry.item, nextAfter(entries, index), now, view.canReject)}
+      ${queueList(entries, now, { currentId: entry.id, failed, chips, kind: kind?.[0] })}
+      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now, entries.filter((one) => one.change?.kind === "closed" && one.change.workshop.id === entry.change.workshop.id).length, view.records) : reviewPanel(entry.item, nextAfter(entries, index), now, view.canReject, view.records)}
     </div>`;
     if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${entries.length}` };
   }
@@ -375,7 +394,7 @@ export function adminDataRowUpdate(row: Workshop): string {
 }
 
 const FILTERS: Array<[string, string]> = [
-  ["", "Semua"], ["belum-tayang", "Belum tayang"], ["tanpa-nomor", "Tanpa nomor"], ["tanpa-foto", "Tanpa foto"], ["alamat-kosong", "Alamat kosong"],
+  ["", "Semua"], ["belum-tayang", "Belum tayang"], ["tanpa-nomor", "Tanpa nomor"], ["tanpa-foto", "Tanpa foto"], ["alamat-kosong", "Alamat kosong"], ["tanpa-kota", "Tanpa kota"], ["tanpa-jam", "Tanpa jam buka"],
 ];
 const SOURCES: Array<[string, string]> = [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OpenStreetMap"]];
 
@@ -409,7 +428,7 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?:
 
 const ACTIONS: Record<string, string> = {
   publish: "Menayangkan", unpublish: "Membatalkan terbit", edit: "Mengubah", edit_publish: "Mengubah dan menayangkan",
-  apply_change: "Menerapkan usulan", reject: "Menolak", close: "Menandai tutup", delete: "Menghapus", revert: "Mengembalikan",
+  apply_change: "Menerapkan usulan", merge: "Menggabungkan", reject: "Menolak", close: "Menandai tutup", delete: "Menghapus", revert: "Mengembalikan",
 };
 const COLUMNS: Record<string, string> = {
   name: "Nama", lat: "Latitude", lon: "Longitude", address: "Alamat", city: "Kota", district: "Kecamatan", province: "Provinsi",
@@ -437,4 +456,26 @@ export function adminHistoryPage(entries: LogEntry[], done?: string, now = new D
   const body = `${flash(done)}<div class="history"><h1>Riwayat</h1>
     ${entries.length ? `<ul class="history-list">${entries.map(item).join("")}</ul>` : "<p>Belum ada perubahan tercatat.</p>"}</div>`;
   return layout({ title: "Riwayat", active: "history", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+// ---------- data quality (F10) ----------
+
+const GAPS = [["kota", "tanpa-kota", "Tanpa kota"], ["nomor", "tanpa-nomor", "Tanpa nomor"], ["jam", "tanpa-jam", "Tanpa jam buka"], ["foto", "tanpa-foto", "Tanpa foto"], ["alamat", "alamat-kosong", "Alamat kosong"]] as const;
+const MERGE_TEXT = "Kolom yang kosong diisi dari entri satunya, ulasannya ikut pindah, dan entri satunya hilang dari peta. Ulasan yang sudah pindah tidak bisa dikembalikan.";
+
+export function adminQualityPage(data: Quality, done?: string): string {
+  const keep = (into: Pair["a"], from: Pair["a"], meters: number) => {
+    const dialog = `merge-${into.id}-${from.id}`;
+    return `<li><p><a class="back-link" href="/admin/workshops/${esc(into.id)}/edit" ${BOOST}>${esc(into.name)}</a> · ${esc(into.address || "Alamat kosong")}</p>
+      <button type="button" class="link-button" data-dialog-open="${esc(dialog)}" aria-haspopup="dialog" aria-label="Pertahankan ${esc(into.name)}, ${meters} m">Pertahankan yang ini</button>
+      ${confirmSheet(dialog, `Pertahankan ${into.name}?`, MERGE_TEXT,
+        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/merge/${esc(into.id)}/${esc(from.id)}" hx-target="#toast">Gabungkan</button>`, "Batal")}</li>`;
+  };
+  const body = `${flash(done)}<div class="history"><h1>Kualitas data</h1>
+    <p>${data.published} bengkel tayang.</p>
+    <ul class="history-list">${GAPS.map(([key, filter, label]) => `<li><a class="back-link" href="/admin/data?filter=${filter}&verified=true" ${BOOST}>${label}: ${data.missing[key]}</a></li>`).join("")}</ul>
+    <h2>Mungkin ganda</h2>
+    ${data.pairs.length ? `<ul class="history-list">${data.pairs.map((pair) => `<li><p><strong>Berjarak ${pair.meters} m</strong></p><ul>${keep(pair.a, pair.b, pair.meters)}${keep(pair.b, pair.a, pair.meters)}</ul></li>`).join("")}</ul>` : `<p>Tidak ada dua bengkel tayang dalam ${DUPLICATE_METERS} m.</p>`}
+  </div>`;
+  return layout({ title: "Kualitas data", active: "quality", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }

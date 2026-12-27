@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   engines drop it.
 
 ### Added
+- Review queue filters by kind with counts; the sender's record (sent, accepted) beside each item.
+- *Kualitas data* (`/admin/kualitas`): gaps among published workshops and pairs within 100 m, with a
+  merge that fills the kept entry's blanks, moves reviews and takes the other off the map.
 - *Riwayat* (`/admin/riwayat`): every admin change to a workshop is logged with who and the old values,
   and can be reverted unless something newer wrote the same field (deleting cannot be reverted).
 - With migration 0005: rejecting a submission keeps it instead of deleting it, and *Tandai tutup* is on

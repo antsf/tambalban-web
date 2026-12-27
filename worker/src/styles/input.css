@@ -370,8 +370,8 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 @media (max-width: 959px) {
   .admin-header .wordmark-name { display: none; }
   .admin-header .admin-tag { font-family: var(--font-heading); font-size: 1.5rem; text-transform: uppercase; }
-  .admin-nav { order: 1; width: 100%; margin: 0; gap: 0; padding-bottom: 8px; }
-  .admin-nav .nav-link { flex: 1; justify-content: center; padding-inline: 4px; }
+  .admin-nav { order: 1; width: 100%; margin: 0; gap: 0; padding-bottom: 8px; flex-wrap: wrap; }
+  .admin-nav .nav-link { flex: 1 0 33%; justify-content: center; text-align: center; padding-inline: 4px; }
   .admin-logout { margin-inline-start: auto; text-decoration: underline; }
   .admin-header.has-back .header-inner { display: none; }
   .admin-header.has-back .back-bar { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 16px; }
@@ -693,3 +693,7 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .history-list { margin: var(--space-4) 0 0; padding: 0; list-style: none; }
 .history-list > li { padding: var(--space-4) 0; border-bottom: var(--line); overflow-wrap: anywhere; }
 .history-list ul { margin: var(--space-2) 0; padding-left: var(--space-4); list-style: disc; }
+.history h2 { margin-top: var(--space-4); font-family: var(--font-heading); font-size: 1.75rem; }
+.queue-kinds { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.queue-kinds a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--space-4); border: var(--line-input); border-radius: var(--radius-pill); color: var(--ink); font-weight: 700; }
+.queue-kinds a[aria-current="true"] { border-color: var(--ink); background: var(--ink); color: var(--color-bg-surface); }
