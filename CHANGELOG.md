@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   engines drop it.
 
 ### Added
+- *Riwayat* (`/admin/riwayat`): every admin change to a workshop is logged with who and the old values,
+  and can be reverted unless something newer wrote the same field (deleting cannot be reverted).
+- With migration 0005: rejecting a submission keeps it instead of deleting it, and *Tandai tutup* is on
+  the edit page of a published workshop.
 - Admin accounts: a signed-in user with `role = 'admin'` can use the admin pages, and decisions on
   suggestions record who made them. **Apply D1 migration `0006_admin_role.sql`**, then promote yourself:
   `npx wrangler d1 execute DB --remote --command "UPDATE users SET role='admin' WHERE email='you@…'"`.

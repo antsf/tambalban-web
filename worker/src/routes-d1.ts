@@ -318,11 +318,12 @@ appD1.get("/api/v2/admin/workshops", async (c) => {
 
 /** Admin-only, one-way — no un-publish route, matching routes.ts's contract exactly. */
 appD1.post("/api/v2/admin/submissions/:id/publish", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await moderation.publishWorkshop(c.env, id);
+    await moderation.publishWorkshop(c.env, actor, id);
     return c.body(null, 200);
   } catch {
     return c.json({ error: "Gagal menerbitkan." }, 502);
@@ -330,11 +331,12 @@ appD1.post("/api/v2/admin/submissions/:id/publish", async (c) => {
 });
 
 appD1.post("/api/v2/admin/submissions/:id/remove", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await moderation.removeWorkshop(c.env, id);
+    await moderation.removeWorkshop(c.env, actor, id);
     return c.body(null, 200);
   } catch {
     return c.json({ error: "Gagal menghapus." }, 502);
@@ -342,7 +344,8 @@ appD1.post("/api/v2/admin/submissions/:id/remove", async (c) => {
 });
 
 appD1.post("/api/v2/admin/bulk/publish", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -352,7 +355,7 @@ appD1.post("/api/v2/admin/bulk/publish", async (c) => {
   const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await moderation.bulkPublish(c.env, ids);
+    await moderation.bulkPublish(c.env, actor, ids);
     return c.json({ published: ids.length });
   } catch {
     return c.json({ error: "Gagal menerbitkan." }, 502);
@@ -360,7 +363,8 @@ appD1.post("/api/v2/admin/bulk/publish", async (c) => {
 });
 
 appD1.post("/api/v2/admin/bulk/remove", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -370,7 +374,7 @@ appD1.post("/api/v2/admin/bulk/remove", async (c) => {
   const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await moderation.bulkRemove(c.env, ids);
+    await moderation.bulkRemove(c.env, actor, ids);
     return c.json({ removed: ids.length });
   } catch {
     return c.json({ error: "Gagal menghapus." }, 502);

@@ -82,8 +82,8 @@ describe("admin queries on D1", () => {
   it("lists only the contributor's own workshops, newest first", async () => {
     // Before any publish below: both of the sender's rows are still waiting.
     expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
-      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z" },
-      { id: OLDER, name: OLDER, verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z" },
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z", status: "pending" },
+      { id: OLDER, name: OLDER, verified: 0, verified_at: null, created_at: "2026-01-01T00:00:00.000Z", status: "pending" },
     ]);
     expect(await d1.fetchOwnSubmissionsD1(env, "44444444-4444-4444-8444-000000000001")).toEqual([]);
   });
@@ -120,8 +120,8 @@ describe("admin queries on D1", () => {
     // An unpublished submission keeps verified_at: that is how Profil tells it from a waiting one.
     await d1.unpublishWorkshopD1(env, OLDER);
     expect(await d1.fetchOwnSubmissionsD1(env, SENDER)).toEqual([
-      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z" },
-      { id: OLDER, name: "Nama baru", verified: 0, verified_at: expect.any(String), created_at: "2026-01-01T00:00:00.000Z" },
+      { id: NEWER, name: NEWER, verified: 0, verified_at: null, created_at: "2026-02-02T00:00:00.000Z", status: "pending" },
+      { id: OLDER, name: "Nama baru", verified: 0, verified_at: expect.any(String), created_at: "2026-01-01T00:00:00.000Z", status: "pending" },
     ]);
   });
 });

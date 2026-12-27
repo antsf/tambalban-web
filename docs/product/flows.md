@@ -165,6 +165,9 @@ this section is the target (M4, M5a, M5).
    reason the contributor sees in *Kiriman saya*.
 5. From **Riwayat** an admin can revert any entry; the revert is itself logged.
 
+*Riwayat* (`/admin/riwayat`) lists the latest 100 changes. A change is reverted only while the fields it
+wrote are untouched since. A deleted workshop stays in the list and cannot be brought back.
+
 ## 6. State machines
 
 ### Workshop
