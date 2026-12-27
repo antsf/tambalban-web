@@ -166,3 +166,39 @@ describe("a wrong pin", () => {
     expect(await place()).toMatchObject({ ...TO, city: "Kota Lama", district: "Kecamatan Lama", province: null });
   });
 });
+
+describe("closed and duplicate reports", () => {
+  const TWIN = "33333333-3333-4333-8333-000000000002";
+  const shops = async () => (await env.DB.prepare("SELECT id, verified FROM tambal_ban ORDER BY id").all()).results;
+  beforeEach(async () => {
+    await env.DB.prepare("INSERT INTO tambal_ban (id, name, lat, lon, verified) VALUES (?, 'Ban Ana 2', -6.2501, 106.79, 1)").bind(TWIN).run();
+  });
+
+  it("queues each beside the workshop, one open per kind, the duplicate with its twin", async () => {
+    await changes.saveReport(env, ANA, SHOP, "closed", { state: "unsure" }, null);
+    await changes.saveReport(env, ANA, SHOP, "closed", { state: "moved" }, "pindah");
+    await changes.saveReport(env, ANA, SHOP, "duplicate", { other_id: TWIN }, null);
+    const queue = await changes.pendingChanges(env);
+    expect(queue.map((item) => [item.kind, item.state, item.other?.name, item.note])).toEqual([
+      ["closed", "moved", undefined, "pindah"], ["duplicate", undefined, "Ban Ana 2", null],
+    ]);
+    expect(queue[1]!.other).toMatchObject({ id: TWIN, lat: -6.2501, verified: true });
+  });
+
+  it("takes a closed workshop off the map once, and records it", async () => {
+    const id = await changes.saveReport(env, ANA, SHOP, "closed", { state: "closed" }, null);
+    expect(await changes.applyChange(env, id, [])).toBe("applied");
+    expect(await shops()).toEqual([{ id: SHOP, verified: 0 }, { id: TWIN, verified: 1 }]);
+    const log = await one<{ before: string; after: string; entity_id: string }>("SELECT * FROM audit_log");
+    expect([log!.entity_id, JSON.parse(log!.before), JSON.parse(log!.after)]).toEqual([SHOP, { verified: 1 }, { verified: 0 }]);
+    expect(await changes.applyChange(env, id, [])).toBe("gone");
+  });
+
+  it("unpublishes whichever of the two the admin picks, and nothing else", async () => {
+    const id = await changes.saveReport(env, ANA, SHOP, "duplicate", { other_id: TWIN }, null);
+    expect(await changes.applyChange(env, id, [], "33333333-3333-4333-8333-00000000000f")).toBe("nothing");
+    expect(await changes.applyChange(env, id, [])).toBe("nothing");
+    expect(await changes.applyChange(env, id, [], TWIN)).toBe("applied");
+    expect(await shops()).toEqual([{ id: SHOP, verified: 1 }, { id: TWIN, verified: 0 }]);
+  });
+});

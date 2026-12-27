@@ -3,7 +3,7 @@ import { BOOST, adSlot, appBanner, backLink, button, icon, notice, pageHeading, 
 import { SITE_URL } from "../lib/site";
 import { VERSION_LABEL } from "../lib/version";
 import type { ListFilter, OwnSubmissionRow } from "../lib/d1";
-import { sameNumber, type ChangeSet, type OwnChange, type Point } from "../lib/changes";
+import { CLOSED_STATES, REQUEST_TITLES, sameNumber, TWIN_METERS, type ChangeSet, type ClosedState, type OwnChange, type Point } from "../lib/changes";
 import type { Workshop, AdminUser, Review } from "../lib/supabase";
 
 export const SERVICE_LABELS: Array<[keyof Pick<Workshop, "motorcycle_tyres" | "car_tyres" | "truck_tyres" | "tubeless_repair" | "vulcanizer" | "balancing" | "spooring" | "roadside_service">, string]> = [
@@ -137,7 +137,6 @@ export function workshopDetailPage(
   ].join("");
   const at = point ? ` data-lat="${w.lat}" data-lon="${w.lon}"` : "";
 
-  // Reporting a closed or duplicate workshop arrives with those kinds of change request (F5).
   const suggest = `/workshops/${esc(w.id)}/usul`;
   // In the column on a wide screen, over the map on a phone: CSS shows one of the two.
   const addPhoto = (attrs: string) => `<a ${attrs} href="${suggest}#foto" ${BOOST}>${icon(CAMERA, 20)}Tambah foto</a>`;
@@ -155,7 +154,8 @@ export function workshopDetailPage(
         <div class="contact-links aksi action-bar">${actions}</div>
         <div class="detail-missing${gaps.length ? "" : " is-complete"}"><p><strong>Data terisi ${have} dari ${details.length}.</strong>${gaps.length ? ` Belum ada data: ${new Intl.ListFormat("id").format(gaps)}.` : ""}</p><progress max="${details.length}" value="${have}" aria-hidden="true"></progress><a class="btn suggest-link" data-variant="outline" href="${suggest}" ${BOOST}>${gaps.length ? "Bantu lengkapi" : "Usulkan perubahan"}</a></div>
         ${photo ? "" : addPhoto('class="btn add-photo" data-variant="outline"')}
-        ${point ? `<a class="pin-link" href="${suggest}/lokasi" ${BOOST}>Lokasi pin salah?</a>` : ""}
+        <p class="report-links">${[point ? ["lokasi", "Lokasi pin salah?"] : null, ["tutup", "Sudah tutup?"], ["ganda", "Data ganda?"]]
+          .map((link) => (link ? `<a class="pin-link" href="${suggest}/${link[0]}" ${BOOST}>${link[1]}</a>` : "")).join("")}</p>
         ${ads ? adSlot() : ""}
       </div>
       ${photo || !map ? map : `<div class="detail-map-wrap">${map}${addPhoto('class="map-photo-link"')}</div>`}
@@ -417,6 +417,43 @@ export function pinChangePage(w: Workshop, pending: { point: Point; note: string
   return layout({ title: "Lokasi pin salah", active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
+/** The shell of both reports (F5): one question, a note, one button. No button when there is nothing to pick. */
+function reportPage(w: Workshop, title: string, kind: "closed" | "duplicate", question: string, pending: { note: string | null } | null, session: PageSession, canSend = true): string {
+  const body = `
+    <div class="auth-page">
+      ${backLink(`/workshops/${w.id}`)}
+      ${pageHeading(title, w.name)}
+      ${pending ? notice("Laporanmu sebelumnya masih menunggu diperiksa. Kalau kamu kirim lagi, yang baru menggantikannya.", "success") : ""}
+      <form hx-post="/api/workshops/${esc(w.id)}/changes" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]" class="card form-card">
+        <input type="hidden" name="kind" value="${kind}" />
+        ${question}
+        ${canSend ? `<div class="field">
+          <label class="label" for="note">Catatan untuk admin <span class="optional">(opsional)</span></label>
+          <textarea id="note" name="note" class="textarea" rows="3" maxlength="500">${esc(pending?.note ?? "")}</textarea>
+        </div>
+        <p class="field-hint">Bengkel tetap tayang sampai admin memeriksanya.</p>
+        ${button("Kirim laporan", { type: "submit", className: "full-width" })}` : ""}
+      </form>
+    </div>`;
+  return layout({ title, active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+const choice = (name: string, value: string, label: string, checked: boolean) =>
+  `<label class="service-option"><input type="radio" class="radio" name="${name}" value="${esc(value)}" required${checked ? " checked" : ""} /><span>${label}</span></label>`;
+
+export function closedReportPage(w: Workshop, pending: { state?: ClosedState; note: string | null } | null, session: PageSession): string {
+  const options = Object.entries(CLOSED_STATES).map(([value, label]) => choice("state", value, label, pending?.state === value)).join("");
+  return reportPage(w, "Bengkel sudah tutup", "closed", `<fieldset class="report-choices"><legend>Bagaimana keadaannya?</legend>${options}</fieldset>`, pending, session);
+}
+
+export function duplicateReportPage(w: Workshop, twins: Array<{ id: string; name: string; meters: number }>, pending: { other_id?: string; note: string | null } | null, session: PageSession): string {
+  const options = twins.map((twin) => choice("other_id", twin.id, `${esc(twin.name)} <span class="optional">${Math.round(twin.meters)} m</span>`, pending?.other_id === twin.id)).join("");
+  const question = twins.length
+    ? `<fieldset class="report-choices"><legend>Sama dengan bengkel yang mana?</legend>${options}</fieldset>`
+    : `<p>Tidak ada bengkel lain yang tayang dalam ${TWIN_METERS} m, jadi tidak ada yang bisa dipilih.</p>`;
+  return reportPage(w, "Ini data ganda", "duplicate", question, pending, session, twins.length > 0);
+}
+
 /** What /daftar found; `null` means nothing was asked yet (no word, point or filter). */
 export type ListResult = { rows: Workshop[]; more: boolean } | "failed" | null;
 
@@ -511,7 +548,7 @@ export function profilPage(
   const suggestion = (change: OwnChange) => {
     const [tone, label] = DECISIONS[change.status] ?? DECISIONS.pending!;
     const reason = change.status === "rejected" && change.decision_note ? `<span class="kiriman-reason">Alasan: ${esc(change.decision_note)}</span>` : "";
-    const inside = `<span class="kiriman-name">${esc(change.name)}<small>${change.kind === "location" ? "Usulan lokasi pin" : "Usulan perubahan"}</small></span><span class="status${tone}">${label}</span>${reason}`;
+    const inside = `<span class="kiriman-name">${esc(change.name)}<small>${REQUEST_TITLES[change.kind as keyof typeof REQUEST_TITLES] ?? REQUEST_TITLES.update}</small></span><span class="status${tone}">${label}</span>${reason}`;
     return change.verified ? `<li><a href="/workshops/${esc(change.workshop_id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;
   };
   // One list, newest first: added workshops and suggested changes.
