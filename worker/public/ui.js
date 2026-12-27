@@ -1157,6 +1157,8 @@
     }
   });
   document.addEventListener('htmx:beforeSwap', event => {
+    // "Bengkel tidak ditemukan" is a page worth showing, not a failed load.
+    if (event.detail.target?.id === 'page-shell' && event.detail.xhr?.status === 404) { event.detail.shouldSwap = true; event.detail.isError = false; }
     if (event.detail.shouldSwap === false) return;
     const target = event.detail.target;
     if (target?.id === 'data-list' && pagination?.filterXhr && event.detail.xhr !== pagination.filterXhr) {

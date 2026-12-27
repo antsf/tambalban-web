@@ -398,7 +398,8 @@ if (contributor && adminSession) {
   const report = item((await get("/admin", { cookie: adminSession })).text, "Dilaporkan tutup");
   const unpublished = await post(`/api/admin/changes/${report}/apply`, "{}", { cookie: adminSession });
   check("the admin takes it off the map", unpublished.status === 200, `status=${unpublished.status}`);
-  check("its public page no longer shows it", !(await get(`/workshops/${waiting}`)).text.includes(name));
+  const gone = await get(`/workshops/${waiting}`);
+  check("its public page is gone (404)", gone.status === 404 && !gone.text.includes(name), `status=${gone.status}`);
 } else {
   check("suggest a change — skipped (no sessions)", false, "missing contributor or admin session");
 }
