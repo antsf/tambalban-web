@@ -15,7 +15,7 @@ const REJECT_TEXT = "Kiriman tidak tayang dan keluar dari antrian. Datanya tetap
 const CLOSE_TEXT = "Bengkel ini hilang dari peta, dan halamannya mengatakan sudah tutup. Datanya tetap tersimpan.";
 const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
 /** Messages shown after a redirect, keyed by the `done` query value. */
-const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."], ["merged", "Digabungkan."]]);
+const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."], ["merged", "Digabungkan."], ["unpublished", "Terbit dibatalkan."]]);
 const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
 
 const blank = (value: string | null | undefined) => !value?.trim();
@@ -133,7 +133,7 @@ function queueList(entries: Entry[], now: Date, opts: { currentId?: string; sele
 }
 
 /** Every field, filled or not, so a gap is visible before publishing. */
-function reviewData(item: ReviewItem): string {
+function reviewData(item: Workshop): string {
   const services = SERVICE_LABELS.filter(([key]) => item[key]).map(([, label]) => label).join(", ");
   const fields: Array<[string, string | null]> = [
     ["Alamat", item.address], ["Kota", item.city],
@@ -358,39 +358,59 @@ export interface AdminDataQuery {
   filter?: string;
   limit?: number;
   offset?: number;
+  id?: string;
 }
 
-/** `oob` marks a row that replaces itself in place after publish or unpublish. */
-function dataRow(row: Workshop, oob = false): string {
-  const id = esc(row.id);
-  const name = esc(row.name);
+/** The filters in force, carried on every link so choosing a row does not lose them. */
+function dataKeep(query: AdminDataQuery): URLSearchParams {
+  const keep = new URLSearchParams();
+  for (const key of ["search", "filter", "source"] as const) if (query[key]) keep.set(key, query[key]!);
+  return keep;
+}
+
+const sourceName = (source: string) => (source === "user" ? "Pengguna" : source === "osm" ? "OpenStreetMap" : esc(source));
+
+function dataRow(row: Workshop, query: AdminDataQuery, currentId?: string): string {
+  const href = new URLSearchParams(dataKeep(query));
+  href.set("id", row.id);
   const address = shortAddress(row);
   const missing = missingFields(row).join(", ");
-  const action = row.verified
-    ? `<button type="button" class="link-button" data-dialog-open="unpublish-${id}" aria-haspopup="dialog" aria-label="Batalkan terbit ${name}">Batalkan terbit</button>
-      ${confirmSheet(`unpublish-${row.id}`, `Batalkan terbit ${row.name}?`, UNPUBLISH_TEXT,
-        `<button type="button" class="btn" data-variant="primary" data-dialog-close hx-post="/api/admin/workshops/${id}/unpublish" hx-target="#toast">Batalkan terbit</button>`,
-        "Biarkan tayang")}`
-    : row.source === "user"
-      ? `<a class="link-button" href="/admin?id=${id}" aria-label="Tinjau ${name}" ${BOOST}>Tinjau</a>`
-      : `<button type="button" class="link-button" hx-post="/api/admin/submissions/${id}/publish" hx-target="#toast" hx-disabled-elt="this" aria-label="Tayangkan ${name}">Tayangkan</button>`;
-  return `<tr role="row" id="wksp-${id}" data-id="${id}"${oob ? ' hx-swap-oob="true"' : ""}>
-    <th role="rowheader" scope="row"><span class="data-name">${name}</span><span class="data-address">${address ? esc(address) : noData("Alamat kosong")}</span></th>
-    <td role="cell" class="data-status"><span class="status${row.verified ? " is-live" : ""}">${row.verified ? "Tayang" : "Belum tayang"}</span></td>
-    <td role="cell" class="data-missing${missing ? "" : " is-complete"}">${missing ? missing[0].toUpperCase() + missing.slice(1) : "Lengkap"}</td>
-    <td role="cell" class="data-source">${row.source === "user" ? "Pengguna" : row.source === "osm" ? "OpenStreetMap" : esc(row.source)}</td>
-    <td role="cell" class="data-actions"><a class="btn" data-variant="outline" href="/admin/workshops/${id}/edit" aria-label="Edit ${name}" ${BOOST}>Edit</a>${action}</td>
-  </tr>`;
+  return `<li data-id="${esc(row.id)}"><a class="queue-item" href="/admin/data?${esc(href.toString())}"${row.id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
+      <span class="queue-name">${esc(row.name)}</span>
+      <span>${address ? esc(address) : "Alamat kosong"}</span>
+      <span class="queue-time">${missing ? `Kosong: ${missing}` : "Lengkap"} · ${sourceName(row.source)}</span>
+      ${row.verified ? "" : `<span class="flags"><span class="flag">Belum tayang</span></span>`}
+    </span></a></li>`;
 }
 
-export function adminDataList(rows: Workshop[]): string {
-  if (!rows.length) return `<tr role="row"><td role="cell" colspan="5" class="data-empty">Tidak ada data yang cocok.</td></tr>`;
-  return rows.map((row) => dataRow(row)).join("");
+export function adminDataList(rows: Workshop[], query: AdminDataQuery = {}, currentId?: string): string {
+  if (!rows.length) return `<li class="queue-empty">Tidak ada data yang cocok.</li>`;
+  return rows.map((row) => dataRow(row, query, currentId)).join("");
 }
 
-/** Out-of-band replacement for one row; a <tr> outside a table has to travel inside <template>. */
-export function adminDataRowUpdate(row: Workshop): string {
-  return `<template>${dataRow(row, true)}</template>`;
+function dataPanel(item: ReviewItem, query: AdminDataQuery): string {
+  const id = esc(item.id);
+  const back = esc(encodeURIComponent(dataKeep(query).toString()));
+  const edit = (variant: "primary" | "outline") => `<a class="btn" data-variant="${variant}" href="/admin/workshops/${id}/edit" ${BOOST}>Edit</a>`;
+  const actions = item.verified ? edit("primary")
+    : item.source === "user" ? `<a class="btn" data-variant="primary" href="/admin?id=${id}" ${BOOST}>Tinjau</a>${edit("outline")}`
+    : `<button type="button" class="btn" data-variant="primary" hx-post="/api/admin/submissions/${id}/publish?kembali=${back}" hx-target="#toast" hx-disabled-elt="this">Tayangkan</button>${edit("outline")}`;
+  return `<section class="review" aria-labelledby="review-title">
+    <header><h2 id="review-title">${esc(item.name)}</h2><p>${item.verified ? "Tayang" : "Belum tayang"} · ${sourceName(item.source)}</p></header>
+    <div class="review-media">
+      ${photoBlock(item)}
+      <div class="review-map" data-map="review" data-lat="${item.lat}" data-lon="${item.lon}"${nearData(item)} role="region" aria-label="Peta posisi bengkel"></div>
+    </div>
+    <p>${mapsLink(item, "Buka di Google Maps")}</p>
+    ${reviewData(item)}
+    <div class="review-foot">
+      <div class="review-actions">${actions}</div>
+      ${item.verified ? `<button type="button" class="danger-link" data-dialog-open="unpublish-${id}" aria-haspopup="dialog">Batalkan terbit</button>` : ""}
+    </div>
+    ${item.verified ? confirmSheet(`unpublish-${item.id}`, `Batalkan terbit ${item.name}?`, UNPUBLISH_TEXT,
+      `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/workshops/${id}/unpublish?kembali=${back}" hx-target="#toast">Batalkan terbit</button>`,
+      "Biarkan tayang") : ""}
+  </section>`;
 }
 
 const FILTERS: Array<[string, string]> = [
@@ -398,30 +418,30 @@ const FILTERS: Array<[string, string]> = [
 ];
 const SOURCES: Array<[string, string]> = [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OpenStreetMap"]];
 
-export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string, counts?: Record<string, number>): string {
+export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string, counts?: Record<string, number>, selected?: ReviewItem | null): string {
   const limit = query.limit ?? 100;
   const offset = query.offset ?? 0;
   const hasMore = rows.length >= limit;
   const chips = FILTERS.map(
     ([value, label]) => `<label class="chip"><input type="radio" name="filter" value="${value}"${(query.filter ?? "") === value ? " checked" : ""} /><span>${label}${counts ? ` (${counts[value] ?? 0})` : ""}</span></label>`,
   ).join("");
-  const body = `
-    ${flash(done)}
-    <header class="data-head"><h1>Data bengkel</h1><p>Pilih filter untuk menemukan data yang bolong</p></header>
-    <form class="data-filters" hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" hx-trigger="submit, change">
-      <input type="hidden" name="limit" value="${limit}" />
-      <input name="search" type="search" class="input data-search" value="${esc(query.search ?? "")}" placeholder="Nama, alamat, atau kota" aria-label="Cari nama, alamat, atau kota" />
-      <fieldset class="chips"><legend class="sr-only">Saring data</legend>${chips}</fieldset>
-      <select name="source" class="select" aria-label="Filter sumber">${SOURCES.map(([v, label]) => `<option value="${v}"${(query.source ?? "") === v ? " selected" : ""}>${label}</option>`).join("")}</select>
-    </form>
-    <div id="data-wrap" class="data-table">
-      <table role="table">
-        <thead role="rowgroup"><tr role="row">${["Bengkel", "Status", "Yang kosong", "Sumber", "Tindakan"].map((h) => `<th role="columnheader" scope="col">${h}</th>`).join("")}</tr></thead>
-        <tbody role="rowgroup" id="data-list" data-offset="${offset}" data-limit="${limit}" data-exhausted="${!hasMore}">${adminDataList(rows)}</tbody>
-      </table>
+  // Without a choice, wide screens preview the first row and narrow screens show the list alone.
+  const body = `${flash(done)}<div class="queue-layout" data-view="${query.id && selected ? "review" : "list"}">
+    <section class="queue-list" aria-label="Daftar bengkel">
+      <header class="queue-head"><div><h1>Data bengkel</h1><p>Temukan data yang bolong</p></div></header>
+      <form class="data-filters" hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" hx-trigger="submit, change">
+        <input type="hidden" name="limit" value="${limit}" />
+        <input name="search" type="search" class="input data-search" value="${esc(query.search ?? "")}" placeholder="Nama, alamat, atau kota" aria-label="Cari nama, alamat, atau kota" />
+        <fieldset class="chips"><legend class="sr-only">Saring data</legend>${chips}</fieldset>
+        <select name="source" class="select" aria-label="Filter sumber">${SOURCES.map(([v, label]) => `<option value="${v}"${(query.source ?? "") === v ? " selected" : ""}>${label}</option>`).join("")}</select>
+      </form>
+      <ul id="data-list" class="queue-cards" data-offset="${offset}" data-limit="${limit}" data-exhausted="${!hasMore}">${adminDataList(rows, query, selected?.id)}</ul>
       ${button("Muat lebih banyak", { variant: "outline", action: "load-more", id: "load-more", className: "mt-4 full-width", hidden: !hasMore })}
-    </div>`;
-  return layout({ title: "Data admin", active: "data", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+    </section>
+    ${selected ? dataPanel(selected, query) : ""}
+  </div>`;
+  const back = query.id && selected ? { href: `/admin/data?${dataKeep(query)}`, title: "Bengkel" } : undefined;
+  return layout({ title: "Data admin", active: "data", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 // ---------- history (F9) ----------
@@ -436,26 +456,45 @@ const COLUMNS: Record<string, string> = {
   verified: "Tayang", status: "Status", ...Object.fromEntries(SERVICE_LABELS),
 };
 
-export function adminHistoryPage(entries: LogEntry[], done?: string, now = new Date()): string {
+/** Master and detail, as the queue: the changes on the left, one of them opened on the right. */
+export function adminHistoryPage(entries: LogEntry[], done?: string, id?: string, now = new Date()): string {
   const shown = (key: string, value: unknown) => {
-    if (value === null || value === undefined || value === "") return "kosong";
+    if (value === null || value === undefined || value === "") return noData("Kosong");
     if (key === "verified" || SERVICE_LABELS.some(([service]) => service === key)) return value ? "ya" : "tidak";
-    return String(value);
+    return esc(String(value));
   };
-  const item = (entry: LogEntry) => {
+  const who = (entry: LogEntry) => `${esc(relativeTime(entry.created_at, now))} · ${esc(entry.actor_email ?? "Password bersama")}`;
+  const action = (entry: LogEntry) => ACTIONS[entry.action] ?? esc(entry.action);
+  const row = (entry: LogEntry, current: boolean) => `<li data-id="${esc(entry.id)}"><a class="queue-item" href="/admin/riwayat?id=${esc(entry.id)}"${current ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
+      <span class="queue-name">${esc(entry.name)}</span>
+      <span>${action(entry)}</span>
+      <span class="queue-time">${who(entry)}</span>
+    </span></a></li>`;
+  const panel = (entry: LogEntry) => {
     // Timestamps that only follow another change say nothing on their own.
     const keys = entry.after ? Object.keys(entry.before).filter((key) => key in COLUMNS && entry.before[key] !== entry.after![key]) : [];
-    return `<li>
-      <p><strong>${ACTIONS[entry.action] ?? esc(entry.action)}</strong> · ${entry.after
-        ? `<a class="back-link" href="/admin/workshops/${esc(entry.entity_id)}/edit" ${BOOST}>${esc(entry.name)}</a>` : esc(entry.name)}</p>
-      <p>${esc(relativeTime(entry.created_at, now))} · ${esc(entry.actor_email ?? "Password bersama")}</p>
-      ${keys.length ? `<ul>${keys.map((key) => `<li>${COLUMNS[key]}: ${esc(shown(key, entry.before[key]))} → ${esc(shown(key, entry.after![key]))}</li>`).join("")}</ul>` : ""}
-      ${keys.length ? `<button type="button" class="link-button" hx-post="/api/admin/riwayat/${esc(entry.id)}/revert" hx-target="#toast" hx-disabled-elt="this" aria-label="Kembalikan: ${esc(entry.name)}">Kembalikan</button>` : ""}
-    </li>`;
+    const changes = keys.map((key) => `<li><strong>${COLUMNS[key]}</strong>
+      <dl><div><dt>Sebelum</dt><dd>${shown(key, entry.before[key])}</dd></div><div><dt>Sesudah</dt><dd>${shown(key, entry.after![key])}</dd></div></dl></li>`).join("");
+    return `<section class="review" aria-labelledby="review-title">
+      <header><h2 id="review-title">${esc(entry.name)}</h2><p>${action(entry)}, ${who(entry)}</p></header>
+      ${entry.after ? `<p><a class="back-link" href="/admin/workshops/${esc(entry.entity_id)}/edit" ${BOOST}>Buka bengkel ini</a></p>` : "<p>Bengkel ini sudah dihapus permanen dan tidak bisa dikembalikan.</p>"}
+      ${keys.length ? `<fieldset class="change-list"><legend>Yang berubah</legend><ul>${changes}</ul></fieldset>
+      <div class="review-foot"><div class="review-actions">
+        <button type="button" class="btn" data-variant="primary" hx-post="/api/admin/riwayat/${esc(entry.id)}/revert" hx-target="#toast" hx-disabled-elt="this">Kembalikan nilai lama</button>
+      </div></div>` : ""}
+    </section>`;
   };
-  const body = `${flash(done)}<div class="history"><h1>Riwayat</h1>
-    ${entries.length ? `<ul class="history-list">${entries.map(item).join("")}</ul>` : "<p>Belum ada perubahan tercatat.</p>"}</div>`;
-  return layout({ title: "Riwayat", active: "history", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+  const found = entries.find((entry) => entry.id === id);
+  const selected = found ?? entries[0];
+  const head = `<header class="queue-head"><div><h1>Riwayat</h1><p>${entries.length ? `${entries.length} perubahan terakhir` : "Belum ada perubahan tercatat."}</p></div></header>`;
+  const body = `${flash(done)}${selected
+    ? `<div class="queue-layout" data-view="${found ? "review" : "list"}">
+      <section class="queue-list" aria-label="Daftar perubahan">${head}<ul class="queue-cards">${entries.map((entry) => row(entry, entry === selected)).join("")}</ul></section>
+      ${panel(selected)}
+    </div>`
+    : `<section class="queue-list">${head}</section>`}`;
+  const back = found ? { href: "/admin/riwayat", title: "Perubahan" } : undefined;
+  return layout({ title: "Riwayat", active: "history", admin: true, adminShell: { back }, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
 // ---------- data quality (F10) ----------
@@ -463,37 +502,49 @@ export function adminHistoryPage(entries: LogEntry[], done?: string, now = new D
 const GAPS = [["kota", "tanpa-kota", "Tanpa kota"], ["nomor", "tanpa-nomor", "Tanpa nomor"], ["jam", "tanpa-jam", "Tanpa jam buka"], ["foto", "tanpa-foto", "Tanpa foto"], ["alamat", "alamat-kosong", "Alamat kosong"]] as const;
 const MERGE_TEXT = "Kolom yang kosong diisi dari entri satunya, ulasannya ikut pindah, dan entri satunya hilang dari peta. Ulasan yang sudah pindah tidak bisa dikembalikan.";
 
-export function adminQualityPage(data: Quality, done?: string): string {
-  const gap = ([key, filter, label]: (typeof GAPS)[number]) => {
-    const count = data.missing[key];
-    const percent = data.published ? Math.round((count / data.published) * 100) : 0;
-    // Width as an SVG attribute: no inline style needed.
-    return `<li><a href="/admin/data?filter=${filter}&verified=true" ${BOOST}><span>${label}</span><strong>${count} <small>(${percent}%)</small></strong>
-      <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="gap-track" width="100" height="4"/><rect class="gap-fill" width="${percent}" height="4"/></svg></a></li>`;
+const pairKey = (pair: Pair) => `${pair.a.id}_${pair.b.id}`;
+
+export function adminQualityPage(data: Quality, done?: string, id?: string): string {
+  const gaps = [...GAPS].sort((x, y) => data.missing[y[0]] - data.missing[x[0]]).filter(([key]) => data.missing[key] > 0);
+  const chips = gaps.length ? `<p class="kinds-title">Kosong di ${data.published} bengkel tayang</p><nav class="queue-kinds" aria-label="Data kosong">${gaps.map(([key, filter, label]) =>
+    `<a href="/admin/data?filter=${filter}" ${BOOST}>${label} (${data.missing[key]})</a>`).join("")}</nav>` : "";
+  const head = `<header class="queue-head"><div><h1>Kualitas data</h1><p>${data.pairs.length} pasangan mungkin ganda</p></div></header>${chips}`;
+  const row = (pair: Pair, current: boolean) => `<li><a class="queue-item" href="/admin/kualitas?id=${esc(pairKey(pair))}"${current ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
+      <span class="queue-name">${esc(pair.a.name)}</span>
+      <span>${pair.sameName ? "" : `dan ${esc(pair.b.name)} · `}berjarak ${pair.meters} m</span>
+      ${pair.sameName ? `<span class="flags"><span class="flag">Nama sama</span></span>` : ""}
+    </span></a></li>`;
+  const panel = (pair: Pair) => {
+    const { a, b } = pair;
+    const value = (text: string | null) => (text ? esc(text) : noData("Kosong"));
+    const fields: Array<[string, (one: PairEntry) => string]> = [
+      ["Nama", (one) => esc(one.name)], ["Alamat", (one) => value(one.address)], ["Nomor", (one) => value(one.phone)],
+      ["Jam buka", (one) => value(one.hours)], ["Foto", (one) => value(one.photo ? "Ada" : null)], ["Sumber", (one) => sourceName(one.source)],
+    ];
+    const keep = (into: PairEntry, from: PairEntry, which: string) => {
+      const dialog = `merge-${into.id}-${from.id}`;
+      return `<button type="button" class="btn" data-variant="outline" data-dialog-open="${esc(dialog)}" aria-haspopup="dialog">Pertahankan ${which}</button>
+        ${confirmSheet(dialog, `Pertahankan ${into.name} (${which})?`, MERGE_TEXT,
+          `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/merge/${esc(into.id)}/${esc(from.id)}" hx-target="#toast">Gabungkan</button>`, "Batal")}`;
+    };
+    const open = (one: PairEntry, which: string) => `<a class="back-link" href="/admin/workshops/${esc(one.id)}/edit" ${BOOST}>Buka ${which}</a>`;
+    return `<section class="review" aria-labelledby="review-title">
+      <header><h2 id="review-title">${esc(a.name)}</h2><p>${pair.sameName ? "Nama sama" : "Nama beda"}, berjarak ${pair.meters} m. Toko berbeda bisa bersebelahan: cek dulu.</p></header>
+      <div class="review-map" data-map="review" data-lat="${a.lat}" data-lon="${a.lon}" data-near-name="${esc(b.name)}" data-near-lat="${b.lat}" data-near-lon="${b.lon}" role="region" aria-label="Peta kedua entri"></div>
+      <p>${open(a, "kiri")} · ${open(b, "kanan")} · ${mapsLink(a, "Google Maps")}</p>
+      <fieldset class="change-list"><legend>Bandingkan</legend><ul>${fields.map(([label, show]) => `<li><strong>${label}</strong>
+        <dl><div><dt>Kiri</dt><dd>${show(a)}</dd></div><div><dt>Kanan</dt><dd>${show(b)}</dd></div></dl></li>`).join("")}</ul></fieldset>
+      <div class="review-foot"><div class="review-actions">${keep(a, b, "kiri")}${keep(b, a, "kanan")}</div></div>
+    </section>`;
   };
-  const side = (into: PairEntry, from: PairEntry, meters: number) => {
-    const dialog = `merge-${into.id}-${from.id}`;
-    const fields: Array<[string, string | null]> = [["Alamat", into.address], ["Nomor", into.phone], ["Jam buka", into.hours], ["Foto", into.photo ? "Ada" : null]];
-    return `<div class="pair-side">
-      <h4><a class="back-link" href="/admin/workshops/${esc(into.id)}/edit" ${BOOST}>${esc(into.name)}</a></h4>
-      <dl>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${value ? esc(value) : noData("Kosong")}</dd></div>`).join("")}
-        <div><dt>Sumber</dt><dd>${into.source === "user" ? "Pengguna" : "OpenStreetMap"}</dd></div></dl>
-      <p>${mapsLink(into, "Google Maps")}</p>
-      <button type="button" class="btn" data-variant="outline" data-dialog-open="${esc(dialog)}" aria-haspopup="dialog" aria-label="Pertahankan ${esc(into.name)}, ${meters} m">Pertahankan yang ini</button>
-      ${confirmSheet(dialog, `Pertahankan ${into.name}?`, MERGE_TEXT,
-        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/merge/${esc(into.id)}/${esc(from.id)}" hx-target="#toast">Gabungkan</button>`, "Batal")}
-    </div>`;
-  };
-  const card = (pair: Pair) => `<li class="pair"><h3>${pair.sameName ? "Nama sama" : "Nama beda"} · ${pair.meters} m</h3>
-    <div class="pair-sides">${side(pair.a, pair.b, pair.meters)}${side(pair.b, pair.a, pair.meters)}</div></li>`;
-  const body = `${flash(done)}<div class="history quality"><h1>Kualitas data</h1>
-    <h2>Data yang kosong</h2>
-    <p>Dari ${data.published} bengkel tayang. Ketuk untuk membuka daftarnya.</p>
-    <ul class="gap-chart">${[...GAPS].sort((x, y) => data.missing[y[0]] - data.missing[x[0]]).map(gap).join("")}</ul>
-    <h2>Mungkin ganda (${data.pairs.length})</h2>
-    ${data.pairs.length
-      ? `<p>Berjarak paling jauh ${DUPLICATE_METERS} m, nama sama lebih dulu. Toko berbeda bisa bersebelahan: cek sebelum menggabungkan.</p><ul class="pair-list">${data.pairs.map(card).join("")}</ul>`
-      : `<p>Tidak ada dua bengkel tayang dalam ${DUPLICATE_METERS} m.</p>`}
-  </div>`;
-  return layout({ title: "Kualitas data", active: "quality", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+  const found = data.pairs.find((pair) => pairKey(pair) === id);
+  const selected = found ?? data.pairs[0];
+  const body = `${flash(done)}${selected
+    ? `<div class="queue-layout" data-view="${found ? "review" : "list"}">
+      <section class="queue-list" aria-label="Daftar pasangan">${head}<ul class="queue-cards">${data.pairs.map((pair) => row(pair, pair === selected)).join("")}</ul></section>
+      ${panel(selected)}
+    </div>`
+    : `<section class="queue-list">${head}<p>Tidak ada dua bengkel tayang dalam ${DUPLICATE_METERS} m.</p></section>`}`;
+  const back = found ? { href: "/admin/kualitas", title: "Bandingkan" } : undefined;
+  return layout({ title: "Kualitas data", active: "quality", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }
