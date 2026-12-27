@@ -9,6 +9,7 @@ import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import * as changes from "./lib/changes";
+import { submitChange, twinsOf } from "./lib/submit-change";
 import { rateLimit, clientIp } from "./lib/rate-limit";
 import { readResetToken, resetEnabled, sendResetMail } from "./lib/password-reset";
 import { EDGE_CACHE, areaAt, nominatimHeaders, takeTurn } from "./lib/nominatim";
@@ -138,14 +139,6 @@ app.get("/workshops/:id/usul/lokasi", async (c) => {
     return c.html(workshopDetailPage(null, session), 502);
   }
 });
-
-/** The published workshops a "duplicate" report may point at, closest first. */
-async function twinsOf(env: Env, row: { id: string; lat: number; lon: number }) {
-  return (await d1.fetchNearbyPublishedD1(env, row.id))
-    .map((near) => ({ ...near, meters: moderation.metersBetween(row.lat, row.lon, near.lat, near.lon) }))
-    .filter((near) => near.id !== row.id && near.meters <= changes.TWIN_METERS)
-    .sort((a, b) => a.meters - b.meters);
-}
 
 app.get("/workshops/:id/usul/:report{tutup|ganda}", async (c) => {
   const id = moderation.parseId(c.req.param("id") ?? "");
@@ -746,29 +739,9 @@ app.post("/api/workshops/:id/changes", async (c) => {
   const user = await getD1SessionUser(c);
   if (!user) return c.html(errorToast("Harus masuk dulu untuk mengusulkan perubahan."), 401);
   const id = moderation.parseId(c.req.param("id"));
-  const body: unknown = await c.req.json().catch(() => null);
-  const kind = (body as { kind?: unknown } | null)?.kind;
-  const schema = kind === "location" ? locationChangeSchema : kind === "closed" || kind === "duplicate" ? reportSchema : changeSchema;
-  const parsed = schema.safeParse(body);
-  if (!id || !parsed.success) return c.html(errorToast(parsed.error?.issues[0]?.message ?? "Permintaan tidak valid"), 400);
-  const { note, ...form } = parsed.data;
-  if ("image_url" in form && form.image_url && !changes.isOwnPhoto(form.image_url)) return c.html(errorToast("Unggah foto lewat form ini."), 400);
   try {
-    const row = await d1.fetchWorkshopByIdD1(c.env, id);
-    if (!row) return c.html(errorToast("Bengkel ini tidak ada di peta."), 404);
-    if ("state" in form) {
-      await changes.saveReport(c.env, user.id, id, "closed", { state: form.state }, note ?? null);
-    } else if ("other_id" in form) {
-      if (!(await twinsOf(c.env, row)).some((twin) => twin.id === form.other_id)) return c.html(errorToast("Pilih bengkel di dekat sini."), 400);
-      await changes.saveReport(c.env, user.id, id, "duplicate", { other_id: form.other_id }, note ?? null);
-    } else if ("lat" in form) {
-      if (moderation.metersBetween(row.lat, row.lon, form.lat, form.lon) < changes.MIN_MOVE_M) return c.html(errorToast("Pin belum digeser."), 400);
-      await changes.saveLocation(c.env, user.id, id, { lat: form.lat, lon: form.lon }, note ?? null);
-    } else {
-      const proposed = changes.proposedChanges(row, form);
-      if (!Object.keys(proposed).length) return c.html(errorToast("Belum ada yang diubah."), 400);
-      await changes.saveChange(c.env, user.id, id, proposed, note ?? null);
-    }
+    const sent = await submitChange(c.env, user.id, id, await c.req.json().catch(() => null));
+    if (!sent.ok) return c.html(errorToast(sent.error), sent.status);
   } catch {
     return c.html(errorToast("Gagal menyimpan usulan. Coba lagi nanti."), 502);
   }

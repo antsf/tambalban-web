@@ -635,6 +635,19 @@ Admin-only. Closes a change request and leaves the workshop as it was. Body: an 
 
 ---
 
+### Suggestions for the Android app (`/api/v2`, bearer token)
+
+| Route | Does |
+|---|---|
+| `POST /api/v2/workshops/:id/changes` | Same body and rules as `POST /api/workshops/:id/changes`; `201 { id }`, errors `{ error }` |
+| `GET /api/v2/me/changes` | The caller's requests, newest first: `id, kind, workshop_id, name, verified, status, decision_note, note, payload, created_at` |
+| `GET /api/v2/workshops/:id/twins` | Public. Published workshops within 200 m: `id, name, lat, lon, meters` |
+
+A photo is uploaded first with `POST /api/v2/upload/workshop`. The data form is sent whole: a field
+left out proposes emptying it.
+
+---
+
 ## HTML Pages (not API, served by the same worker)
 
 `/`, `/daftar` (`?q=` words over name, address or area; `saring=telepon,jam`; `dekat=lat,lon`, rounded to

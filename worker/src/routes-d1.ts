@@ -5,6 +5,8 @@ import * as d1 from "./lib/d1";
 import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
 import { requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
+import * as changes from "./lib/changes";
+import { submitChange, twinsOf } from "./lib/submit-change";
 import {
   loginSchema,
   bboxSchema,
@@ -266,6 +268,50 @@ appD1.patch("/api/v2/profile", async (c) => {
     return c.json(row);
   } catch {
     return c.json({ error: "Gagal memperbarui profil." }, 502);
+  }
+});
+
+// ---------- suggestions (F5): the same rules as the web form, lib/submit-change.ts ----------
+
+/**
+ * POST /api/v2/workshops/:id/changes
+ *
+ * Bearer-only. Body as for POST /api/workshops/:id/changes: the form's fields, or `kind` "location",
+ * "closed" or "duplicate". 201 { id }; 400 / 401 / 404 / 429 / 502 { error }.
+ */
+appD1.post("/api/v2/workshops/:id/changes", async (c) => {
+  const user = await bearerUser(c);
+  if (!user) return c.json({ error: "Unauthorized" }, 401);
+  if (!rateLimit(`chg:${clientIp(c.req.raw)}`, 5)) return c.json({ error: "Terlalu banyak usulan. Coba lagi sebentar." }, 429);
+  try {
+    const sent = await submitChange(c.env, user.id, moderation.parseId(c.req.param("id")), await c.req.json().catch(() => null));
+    return sent.ok ? c.json({ id: sent.id }, 201) : c.json({ error: sent.error }, sent.status);
+  } catch {
+    return c.json({ error: "Gagal menyimpan usulan. Coba lagi nanti." }, 502);
+  }
+});
+
+/** The caller's own requests, newest first, with what was sent so an open one can be shown again. */
+appD1.get("/api/v2/me/changes", async (c) => {
+  const user = await bearerUser(c);
+  if (!user) return c.json({ error: "Unauthorized" }, 401);
+  try {
+    return c.json((await changes.ownChanges(c.env, user.id)).map(({ payload, verified, ...one }) => ({ ...one, verified: !!verified, payload: JSON.parse(payload) as unknown })));
+  } catch {
+    return c.json({ error: "Gagal memuat data" }, 502);
+  }
+});
+
+/** What a "duplicate" report may point at: published workshops within 200 m, closest first. */
+appD1.get("/api/v2/workshops/:id/twins", async (c) => {
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    const row = await d1.fetchWorkshopByIdD1(c.env, id);
+    if (!row) return c.json({ error: "Tidak ditemukan" }, 404);
+    return c.json(await twinsOf(c.env, row));
+  } catch {
+    return c.json({ error: "Gagal memuat data" }, 502);
   }
 });
 
