@@ -56,6 +56,8 @@ vi.mock("./lib/changes", async (original) => ({
   ...(await original<typeof import("./lib/changes")>()),
   saveChange: vi.fn(),
   pendingChange: vi.fn(async () => null),
+  saveLocation: vi.fn(),
+  pendingLocation: vi.fn(async () => null),
   pendingChanges: vi.fn(async () => []),
   applyChange: vi.fn(),
   rejectChange: vi.fn(),
@@ -913,6 +915,8 @@ describe("suggesting a change (F5)", () => {
     vi.mocked(d1.fetchWorkshopByIdD1).mockReset().mockResolvedValue(ROW);
     vi.mocked(changes.saveChange).mockReset().mockResolvedValue(REQUEST);
     vi.mocked(changes.pendingChange).mockReset().mockResolvedValue(null);
+    vi.mocked(changes.saveLocation).mockReset().mockResolvedValue(REQUEST);
+    vi.mocked(changes.pendingLocation).mockReset().mockResolvedValue(null);
     vi.mocked(changes.applyChange).mockReset().mockResolvedValue("applied");
     vi.mocked(changes.rejectChange).mockReset().mockResolvedValue(true);
   });
@@ -969,6 +973,44 @@ describe("suggesting a change (F5)", () => {
     const statuses = [];
     for (let i = 0; i < 6; i++) statuses.push((await send({ ...asSent, phone: `08${i}` }, loggedInCookie(), "198.18.1.1")).status);
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  const pin = (over: Record<string, unknown> = {}) => ({ kind: "location", lat: "-6.251000", lon: "106.791000", ...over });
+
+  it("asks for sign-in before the pin page, and returns to it", async () => {
+    const res = await app.request(`/workshops/${SHOP}/usul/lokasi`, {}, env);
+    expect(res.headers.get("Location")).toBe(`/login?next=/workshops/${SHOP}/usul/lokasi`);
+    const login = await (await app.request(`/login?next=/workshops/${SHOP}/usul/lokasi`, {}, env)).text();
+    expect(login).toContain(`name="next" value="/workshops/${SHOP}/usul/lokasi"`);
+  });
+
+  it("starts the pin where it is published, or where the sender's open request left it", async () => {
+    const open = async () => (await app.request(`/workshops/${SHOP}/usul/lokasi`, { headers: { Cookie: loggedInCookie() } }, env)).text();
+    const fresh = await open();
+    expect(fresh).toContain('data-old-lat="-6.25" data-old-lon="106.79"');
+    expect(fresh).toMatch(/id="lat"[^>]*value="-6.25"/);
+    vi.mocked(changes.pendingLocation).mockResolvedValue({ point: { lat: -6.3, lon: 106.8 }, note: "di <seberang>" });
+    const again = await open();
+    expect(again).toMatch(/id="lat"[^>]*value="-6.3"/);
+    expect(again).toContain('data-old-lat="-6.25"');
+    expect(again).toContain("di &lt;seberang&gt;</textarea>");
+  });
+
+  it("saves a moved pin under the session user", async () => {
+    const res = await send(pin({ note: " di seberang ", user_id: "someone-else" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("HX-Redirect")).toBe("/profil?usulan=1");
+    expect(changes.saveLocation).toHaveBeenCalledWith(env, FAKE_USER.id, SHOP, { lat: -6.251, lon: 106.791 }, "di seberang");
+    expect(changes.saveChange).not.toHaveBeenCalled();
+  });
+
+  it("refuses a pin that was not moved, is outside Indonesia or is missing", async () => {
+    const same = await send(pin({ lat: "-6.25", lon: "106.79" }));
+    expect(same.status).toBe(400);
+    expect(await same.text()).toContain("belum digeser");
+    for (const over of [{ lat: "40" }, { lat: "" }, { lon: "abc" }]) expect((await send(pin(over))).status).toBe(400);
+    expect((await send(pin(), "")).status).toBe(401);
+    expect(changes.saveLocation).not.toHaveBeenCalled();
   });
 
   const decide = async (action: "apply" | "reject", body: unknown, cookie?: string) =>

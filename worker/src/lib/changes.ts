@@ -1,6 +1,7 @@
 // Change requests (spec F5, flows 4-5): a contributor proposes, an admin applies field by field.
 import type { Env } from "./env";
 import * as d1 from "./d1";
+import { areaAt } from "./nominatim";
 import { SITE_URL } from "./site";
 import type { Workshop } from "./supabase";
 
@@ -22,6 +23,11 @@ export type ChangeSet = Partial<{
   name: string; address: string | null; phone: string | null; whatsapp: string | null;
   opening_hours: string | null; services: ServiceKey[]; image_url: string;
 }>;
+
+export type Point = { lat: number; lon: number };
+/** Below this a "moved" pin is the same spot, above LARGE_MOVE_M the admin is told to look twice. */
+export const MIN_MOVE_M = 5;
+export const LARGE_MOVE_M = 200;
 
 const text = (value: string | null | undefined) => value?.trim() || null;
 const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "").replace(/^0/, "62").replace(/^8/, "628");
@@ -49,73 +55,103 @@ export function proposedChanges(current: d1.WorkshopRowD1, form: ChangeForm): Ch
 }
 
 /**
- * A second request from the same person for the same workshop replaces the first (flows 4). It gets a
- * new id, so an admin still reading the first cannot approve values they never saw.
+ * A second request of one kind from the same person for the same workshop replaces the first (flows 4).
+ * It gets a new id, so an admin still reading the first cannot approve values they never saw.
  */
-export async function saveChange(env: Env, userId: string, workshopId: string, changes: ChangeSet, note: string | null): Promise<string> {
+async function saveRequest(env: Env, kind: "update" | "location", userId: string, workshopId: string, payload: object, note: string | null): Promise<string> {
   const id = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = 'update' AND status = 'pending'").bind(userId, workshopId),
-    env.DB.prepare("INSERT INTO change_requests (id, workshop_id, user_id, kind, payload, note) VALUES (?, ?, ?, 'update', ?, ?)")
-      .bind(id, workshopId, userId, JSON.stringify(changes), note),
+    env.DB.prepare("DELETE FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = ? AND status = 'pending'").bind(userId, workshopId, kind),
+    env.DB.prepare("INSERT INTO change_requests (id, workshop_id, user_id, kind, payload, note) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, workshopId, userId, kind, JSON.stringify(payload), note),
   ]);
   return id;
 }
+export const saveChange = (env: Env, userId: string, workshopId: string, changes: ChangeSet, note: string | null) =>
+  saveRequest(env, "update", userId, workshopId, changes, note);
+export const saveLocation = (env: Env, userId: string, workshopId: string, point: Point, note: string | null) =>
+  saveRequest(env, "location", userId, workshopId, point, note);
 
 /** The sender's open request, so the form can show it instead of dropping it on the next send. */
-export async function pendingChange(env: Env, userId: string, workshopId: string): Promise<{ changes: ChangeSet; note: string | null } | null> {
-  const row = await env.DB.prepare("SELECT payload, note FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = 'update' AND status = 'pending'")
-    .bind(userId, workshopId)
+async function openRequest<T>(env: Env, kind: "update" | "location", userId: string, workshopId: string): Promise<{ payload: T; note: string | null } | null> {
+  const row = await env.DB.prepare("SELECT payload, note FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = ? AND status = 'pending'")
+    .bind(userId, workshopId, kind)
     .first<{ payload: string; note: string | null }>();
-  return row ? { changes: JSON.parse(row.payload) as ChangeSet, note: row.note } : null;
+  return row ? { payload: JSON.parse(row.payload) as T, note: row.note } : null;
+}
+export async function pendingChange(env: Env, userId: string, workshopId: string): Promise<{ changes: ChangeSet; note: string | null } | null> {
+  const open = await openRequest<ChangeSet>(env, "update", userId, workshopId);
+  return open && { changes: open.payload, note: open.note };
+}
+export async function pendingLocation(env: Env, userId: string, workshopId: string): Promise<{ point: Point; note: string | null } | null> {
+  const open = await openRequest<Point>(env, "location", userId, workshopId);
+  return open && { point: open.payload, note: open.note };
 }
 
 /** The review queue's share, oldest first, each beside the workshop as it is now. */
 export async function pendingChanges(env: Env): Promise<PendingChange[]> {
   const { results } = await env.DB.prepare(
-    `SELECT c.id AS change_id, c.payload, c.note, c.created_at AS sent_at, u.email AS sender_email, t.*
+    `SELECT c.id AS change_id, c.kind, c.payload, c.note, c.created_at AS sent_at, u.email AS sender_email, t.*
      FROM change_requests c JOIN tambal_ban t ON t.id = c.workshop_id LEFT JOIN users u ON u.id = c.user_id
-     WHERE c.status = 'pending' AND c.kind = 'update' ORDER BY c.created_at, c.rowid`,
-  ).all<d1.WorkshopRowD1 & { change_id: string; payload: string; note: string | null; sent_at: string; sender_email: string | null }>();
-  return results.map(({ change_id, payload, note, sent_at, sender_email, ...row }) => ({
-    id: change_id, sender_email, note, created_at: sent_at, changes: JSON.parse(payload) as ChangeSet, workshop: d1.toWorkshop(row),
+     WHERE c.status = 'pending' AND c.kind IN ('update', 'location') ORDER BY c.created_at, c.rowid`,
+  ).all<d1.WorkshopRowD1 & { change_id: string; kind: "update" | "location"; payload: string; note: string | null; sent_at: string; sender_email: string | null }>();
+  return results.map(({ change_id, kind, payload, note, sent_at, sender_email, ...row }) => ({
+    id: change_id, kind, sender_email, note, created_at: sent_at, workshop: d1.toWorkshop(row),
+    ...(kind === "location" ? { changes: {}, to: JSON.parse(payload) as Point } : { changes: JSON.parse(payload) as ChangeSet }),
   }));
 }
 
 /**
- * Writes the ticked fields, the values they replaced (audit_log) and the decision, in one transaction.
- * "gone" when the request was already decided or replaced; "nothing" when no proposed field was ticked.
+ * Moves the pin. City, district and province follow the new point when it can be looked up; a lookup
+ * that fails or names nothing leaves them as they are. The street address is the sender's to change.
  */
-export async function applyChange(env: Env, id: string, fields: string[]): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
-  const request = await env.DB.prepare("SELECT workshop_id, payload FROM change_requests WHERE id = ? AND status = 'pending'")
-    .bind(id)
-    .first<{ workshop_id: string; payload: string }>();
-  if (!request) return "gone";
-  const changes = JSON.parse(request.payload) as ChangeSet;
-  const chosen = CHANGE_FIELDS.filter((field) => field in changes && fields.includes(field));
-  if (!chosen.length) return "nothing";
+async function applyLocation(env: Env, id: string, workshopId: string, { lat, lon }: Point): Promise<"applied" | "gone"> {
+  const area = await areaAt(env, lat, lon, 4000).catch(() => null);
+  const values: Record<string, string | number> = { lat, lon };
+  for (const key of ["city", "district", "province"] as const) if (area?.[key]) values[key] = area[key];
+  return (await write(env, id, workshopId, values, "applied")) ? "applied" : "gone";
+}
 
-  // Column names come from the two lists above, never from the request.
-  const values: Record<string, string | number | null> = {};
-  for (const field of chosen) {
-    if (field === "services") for (const key of SERVICE_KEYS) values[key] = changes.services!.includes(key) ? 1 : 0;
-    else values[field] = changes[field] ?? null;
-  }
+/** The new values, the ones they replaced (audit_log) and the decision, in one transaction. */
+async function write(env: Env, id: string, workshopId: string, values: Record<string, string | number | null>, status: "applied" | "partially_applied"): Promise<boolean> {
+  // Column names come from fixed lists in this file, never from the request.
   const columns = Object.keys(values);
-  const status = chosen.length === Object.keys(changes).length ? "applied" : "partially_applied";
   const open = "EXISTS (SELECT 1 FROM change_requests WHERE id = ? AND status = 'pending')";
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO audit_log (id, actor_kind, action, entity, entity_id, before, after)
        SELECT ?, 'admin', 'apply_change', 'tambal_ban', id, json_object(${columns.map((c) => `'${c}', ${c}`).join(", ")}), ?
        FROM tambal_ban WHERE id = ? AND ${open}`,
-    ).bind(crypto.randomUUID(), JSON.stringify(values), request.workshop_id, id),
+    ).bind(crypto.randomUUID(), JSON.stringify(values), workshopId, id),
     env.DB.prepare(`UPDATE tambal_ban SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ? AND ${open}`)
-      .bind(...Object.values(values), request.workshop_id, id),
+      .bind(...Object.values(values), workshopId, id),
     env.DB.prepare("UPDATE change_requests SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'")
       .bind(status, new Date().toISOString(), id),
   ]);
-  return results[2]!.meta.changes ? status : "gone";
+  return results[2]!.meta.changes > 0;
+}
+
+/**
+ * Writes the ticked fields (a pin request has one thing to apply, so no ticks).
+ * "gone" when the request was already decided or replaced; "nothing" when no proposed field was ticked.
+ */
+export async function applyChange(env: Env, id: string, fields: string[]): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
+  const request = await env.DB.prepare("SELECT workshop_id, kind, payload FROM change_requests WHERE id = ? AND status = 'pending'")
+    .bind(id)
+    .first<{ workshop_id: string; kind: string; payload: string }>();
+  if (!request) return "gone";
+  if (request.kind === "location") return applyLocation(env, id, request.workshop_id, JSON.parse(request.payload) as Point);
+  const changes = JSON.parse(request.payload) as ChangeSet;
+  const chosen = CHANGE_FIELDS.filter((field) => field in changes && fields.includes(field));
+  if (!chosen.length) return "nothing";
+
+  const values: Record<string, string | number | null> = {};
+  for (const field of chosen) {
+    if (field === "services") for (const key of SERVICE_KEYS) values[key] = changes.services!.includes(key) ? 1 : 0;
+    else values[field] = changes[field] ?? null;
+  }
+  const status = chosen.length === Object.keys(changes).length ? "applied" : "partially_applied";
+  return (await write(env, id, request.workshop_id, values, status)) ? status : "gone";
 }
 
 export async function rejectChange(env: Env, id: string, reason: string | null): Promise<boolean> {
@@ -128,7 +164,7 @@ export async function rejectChange(env: Env, id: string, reason: string | null):
 /** A contributor's own requests, newest first. `userId` comes from the session, never a request. */
 export async function ownChanges(env: Env, userId: string): Promise<OwnChange[]> {
   const { results } = await env.DB.prepare(
-    `SELECT c.id, c.workshop_id, t.name, t.verified, c.status, c.decision_note, c.created_at
+    `SELECT c.id, c.kind, c.workshop_id, t.name, t.verified, c.status, c.decision_note, c.created_at
      FROM change_requests c JOIN tambal_ban t ON t.id = c.workshop_id WHERE c.user_id = ? ORDER BY c.created_at DESC, c.rowid DESC LIMIT 50`,
   )
     .bind(userId)
@@ -137,8 +173,10 @@ export async function ownChanges(env: Env, userId: string): Promise<OwnChange[]>
 }
 
 export interface PendingChange {
-  id: string; sender_email: string | null; note: string | null; created_at: string; changes: ChangeSet; workshop: Workshop;
+  id: string; kind: "update" | "location"; sender_email: string | null; note: string | null; created_at: string; workshop: Workshop;
+  /** Empty for a pin request, which has `to`. */
+  changes: ChangeSet; to?: Point;
 }
 export interface OwnChange {
-  id: string; workshop_id: string; name: string; verified: number; status: string; decision_note: string | null; created_at: string;
+  id: string; kind: string; workshop_id: string; name: string; verified: number; status: string; decision_note: string | null; created_at: string;
 }

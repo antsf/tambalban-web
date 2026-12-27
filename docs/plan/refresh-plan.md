@@ -92,7 +92,7 @@ performance budget met on Fast 4G. Release 0.4.0.
 - [x] Migration: `change_requests` (with `audit_log`, so applied changes keep the old values from the start).
 - [ ] `POST /api/v2/workshops/:id/changes`, `GET /api/v2/me/changes` with validation per kind, rate limits.
       They arrive with the Android screen; the web uses `/api/workshops/:id/changes`.
-- [ ] Web form: *fill or update data* with photo is built. Pin, closed and duplicate are not.
+- [ ] Web form: *fill or update data* with photo and *pin is wrong* are built. Closed and duplicate are not.
 - [x] *Kiriman saya* (on Profil) showing status and rejection reasons.
 - [ ] Android issue for the same flow in the app.
 

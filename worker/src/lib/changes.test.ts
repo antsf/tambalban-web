@@ -1,5 +1,5 @@
 // Change requests (F5) on a real local D1: what counts as changed, the queue, and what a decision writes.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as changes from "./changes";
 import * as d1 from "./d1";
 import type { Env } from "./env";
@@ -120,5 +120,49 @@ describe("requests and decisions", () => {
       expect.objectContaining({ workshop_id: SHOP, name: "Ban Ana", verified: 1, status: "rejected", decision_note: "Bukan nama bengkelnya" }),
     ]);
     expect(await changes.ownChanges(env, ANA)).toEqual([]);
+  });
+});
+
+describe("a wrong pin", () => {
+  const TO = { lat: -6.2612, lon: 106.8105 };
+  const nominatim = vi.fn();
+  const area = (address: Record<string, string>) => nominatim.mockResolvedValue(new Response(JSON.stringify({ address })));
+  const place = () => one("SELECT lat, lon, address, city, district, province FROM tambal_ban");
+  beforeEach(async () => {
+    await env.DB.prepare("UPDATE tambal_ban SET city = 'Kota Lama', district = 'Kecamatan Lama'").run();
+    nominatim.mockReset();
+    vi.stubGlobal("fetch", nominatim);
+    env.NOMINATIM_GATE = undefined; // the turn queue is a Durable Object, which this local D1 does not run
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("is one open request beside the data one, and the newest replaces it", async () => {
+    await changes.saveChange(env, ANA, SHOP, { phone: "1" }, null);
+    await changes.saveLocation(env, ANA, SHOP, { lat: -6.3, lon: 106.8 }, null);
+    await changes.saveLocation(env, ANA, SHOP, TO, "di seberang jalan");
+    const queue = await changes.pendingChanges(env);
+    expect(queue.map((item) => [item.kind, item.changes, item.to])).toEqual([["update", { phone: "1" }, undefined], ["location", {}, TO]]);
+    expect(await changes.pendingLocation(env, ANA, SHOP)).toEqual({ point: TO, note: "di seberang jalan" });
+    expect(await changes.pendingLocation(env, BUDI, SHOP)).toBeNull();
+    expect(await changes.pendingChange(env, ANA, SHOP)).toEqual({ changes: { phone: "1" }, note: null });
+    expect((await changes.ownChanges(env, ANA)).map((c) => c.kind)).toEqual(["location", "update"]);
+  });
+
+  it("moves the pin and the area under it, keeping the old values", async () => {
+    area({ city: "Jakarta Selatan", "ISO3166-2-lvl4": "ID-JK", suburb: "Cilandak" });
+    const id = await changes.saveLocation(env, ANA, SHOP, TO, null);
+    expect(await changes.applyChange(env, id, [])).toBe("applied");
+    expect(await place()).toEqual({ ...TO, address: "Jalan Contoh 1", city: "Jakarta Selatan", district: "Cilandak", province: "DKI Jakarta" });
+    const log = await one<{ before: string; after: string }>("SELECT before, after FROM audit_log");
+    expect(JSON.parse(log!.before)).toEqual({ lat: -6.25, lon: 106.79, city: "Kota Lama", district: "Kecamatan Lama", province: null });
+    expect(JSON.parse(log!.after)).toMatchObject({ ...TO, province: "DKI Jakarta" });
+    expect(await changes.applyChange(env, id, [])).toBe("gone");
+  });
+
+  it("still moves the pin when the area cannot be looked up, and leaves the area as it was", async () => {
+    nominatim.mockRejectedValue(new Error("offline"));
+    const id = await changes.saveLocation(env, ANA, SHOP, TO, null);
+    expect(await changes.applyChange(env, id, [])).toBe("applied");
+    expect(await place()).toMatchObject({ ...TO, city: "Kota Lama", district: "Kecamatan Lama", province: null });
   });
 });

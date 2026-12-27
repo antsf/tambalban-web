@@ -15,7 +15,7 @@ import { EDGE_CACHE, areaAt, nominatimHeaders, takeTurn } from "./lib/nominatim"
 import { securityHeaders } from "./lib/security";
 import {
   webSubmissionSchema,
-  changeSchema,
+  changeSchema, locationChangeSchema,
   loginSchema,
   geocodeSchema,
   pointSchema,
@@ -30,7 +30,7 @@ import {
 import {
   homePage,
   workshopDetailPage,
-  changePage,
+  changePage, pinChangePage,
   loginPage,
   registerPage,
   forgotPasswordPage,
@@ -124,6 +124,21 @@ app.get("/workshops/:id", async (c) => {
   }
 });
 
+app.get("/workshops/:id/usul/lokasi", async (c) => {
+  const id = moderation.parseId(c.req.param("id"));
+  const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
+  const session = { email: user?.email ?? null, admin };
+  if (!id) return c.html(workshopDetailPage(null, session), 404);
+  if (!user) return c.redirect(`/login?next=/workshops/${id}/usul/lokasi`);
+  try {
+    const row = await d1.fetchWorkshopByIdD1(c.env, id);
+    if (!row) return c.html(workshopDetailPage(null, session), 404);
+    return c.html(pinChangePage(d1.toWorkshop(row), await changes.pendingLocation(c.env, user.id, id), session));
+  } catch {
+    return c.html(workshopDetailPage(null, session), 502);
+  }
+});
+
 app.get("/workshops/:id/usul", async (c) => {
   const id = moderation.parseId(c.req.param("id"));
   const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
@@ -140,7 +155,7 @@ app.get("/workshops/:id/usul", async (c) => {
 });
 
 /** Sign-in can return to Profil or a suggestion form; any other value lands on the add form, so there is no open redirect. */
-const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul)$/i;
+const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul(\/lokasi)?)$/i;
 const asNext = (next: unknown) => (typeof next === "string" && NEXT_PATH.test(next) ? next : undefined);
 const returnTo = (next: unknown) => asNext(next) ?? "/submit";
 
@@ -688,30 +703,38 @@ app.post("/api/submissions", async (c) => {
  * Signed-in contributors, 5 a minute per address. Keeps only what differs from the published workshop and
  * waits for an admin; a second request for the same workshop replaces the first.
  *
- * @body changeSchema - the add form's fields without the pin, plus note
+ * @body changeSchema - the add form's fields without the pin, plus note; or, with `kind: "location"`,
+ *   locationChangeSchema - { lat, lon, note? }
  * @returns 200 - HTML toast + HX-Redirect: /profil?usulan=1
  * @returns 400 - HTML error toast - invalid input, a photo this site did not store, or nothing changed
  * @returns 401 - HTML error toast - not signed in
  * @returns 404 - HTML error toast - no such published workshop
  * @returns 429 - HTML error toast - rate limit
  * @returns 502 - HTML error toast - storage failed
- * @sideeffect Inserts one change_requests row (replacing the sender's open one)
+ * @sideeffect Inserts one change_requests row (replacing the sender's open one of that kind)
  */
 app.post("/api/workshops/:id/changes", async (c) => {
   if (!rateLimit(`chg:${clientIp(c.req.raw)}`, 5)) return c.html(errorToast("Terlalu banyak usulan. Coba lagi sebentar."), 429);
   const user = await getD1SessionUser(c);
   if (!user) return c.html(errorToast("Harus masuk dulu untuk mengusulkan perubahan."), 401);
   const id = moderation.parseId(c.req.param("id"));
-  const parsed = changeSchema.safeParse(await c.req.json().catch(() => null));
+  const body: unknown = await c.req.json().catch(() => null);
+  const pin = (body as { kind?: unknown } | null)?.kind === "location";
+  const parsed = pin ? locationChangeSchema.safeParse(body) : changeSchema.safeParse(body);
   if (!id || !parsed.success) return c.html(errorToast(parsed.error?.issues[0]?.message ?? "Permintaan tidak valid"), 400);
   const { note, ...form } = parsed.data;
-  if (form.image_url && !changes.isOwnPhoto(form.image_url)) return c.html(errorToast("Unggah foto lewat form ini."), 400);
+  if ("image_url" in form && form.image_url && !changes.isOwnPhoto(form.image_url)) return c.html(errorToast("Unggah foto lewat form ini."), 400);
   try {
     const row = await d1.fetchWorkshopByIdD1(c.env, id);
     if (!row) return c.html(errorToast("Bengkel ini tidak ada di peta."), 404);
-    const proposed = changes.proposedChanges(row, form);
-    if (!Object.keys(proposed).length) return c.html(errorToast("Belum ada yang diubah."), 400);
-    await changes.saveChange(c.env, user.id, id, proposed, note ?? null);
+    if ("lat" in form) {
+      if (moderation.metersBetween(row.lat, row.lon, form.lat, form.lon) < changes.MIN_MOVE_M) return c.html(errorToast("Pin belum digeser."), 400);
+      await changes.saveLocation(c.env, user.id, id, { lat: form.lat, lon: form.lon }, note ?? null);
+    } else {
+      const proposed = changes.proposedChanges(row, form);
+      if (!Object.keys(proposed).length) return c.html(errorToast("Belum ada yang diubah."), 400);
+      await changes.saveChange(c.env, user.id, id, proposed, note ?? null);
+    }
   } catch {
     return c.html(errorToast("Gagal menyimpan usulan. Coba lagi nanti."), 502);
   }

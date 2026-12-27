@@ -574,6 +574,9 @@ Admin-only. Same contract as bulk publish, but deletes the given rows.
 Contributor-only. Suggests a change to a published workshop (F5, *Lengkapi atau perbarui data*). Used by
 the form at `/workshops/:id/usul`; the public data does not change until an admin applies it.
 
+With `"kind": "location"` it reports a wrong pin instead (form at `/workshops/:id/usul/lokasi`): body
+`{ kind, lat, lon, note? }`, inside Indonesia and at least 5 m from the published point, or 400.
+
 **Rate limit:** 5 requests / 60 seconds / IP.
 
 **Request Body:** JSON with any of `name` (required, 2-200 chars), `address`, `phone`, `opening_hours`,
@@ -583,7 +586,7 @@ the form at `/workshops/:id/usul`; the public data does not change until an admi
 - `phone_is_whatsapp` ticked proposes the phone number as WhatsApp; unticked removes a WhatsApp number
   that was the same as the phone.
 - `image_url` must be a photo returned by `POST /api/upload`.
-- One open request per user per workshop: a new one replaces the old one.
+- One open request per user per workshop per kind: a new one replaces the old one.
 
 **Response:** 200, HTML success toast, `HX-Redirect: /profil?usulan=1`.
 
@@ -602,7 +605,8 @@ the form at `/workshops/:id/usul`; the public data does not change until an admi
 
 Admin-only. Writes the ticked fields of a change request to the workshop. In one batch it updates
 `tambal_ban`, records the old values in `audit_log`, and marks the request `applied`, or
-`partially_applied` when something was left unticked.
+`partially_applied` when something was left unticked. A location request takes no `apply_` fields: it
+writes `lat` and `lon`, plus `city`, `district` and `province` when Nominatim names them.
 
 **Request Body:** JSON with `apply_<field>` for each ticked field: `name`, `address`, `phone`,
 `whatsapp`, `opening_hours`, `services`, `image_url`.
@@ -632,6 +636,6 @@ Admin-only. Closes a change request and leaves the workshop as it was. Body: an 
 3 decimals; lists nothing without one of them; 50 rows), `/daftar/hasil` (the rows alone, not cached,
 for the page script), `/profil` (signed in, otherwise
 `/login?next=/profil`), `/workshops/:id/usul` (the suggestion form, signed in, otherwise
-`/login?next=/workshops/:id/usul`; 404 unless the workshop is published), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
+`/login?next=/workshops/:id/usul`; 404 unless the workshop is published), `/workshops/:id/usul/lokasi` (the same rules), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
 `/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
 reading and writing through the API routes documented above. `/sw.js` is the service worker.

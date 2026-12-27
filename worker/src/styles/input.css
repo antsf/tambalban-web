@@ -205,6 +205,7 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 .map-locate { display: none; }
 .ban-marker { border-radius: 50%; box-sizing: border-box; background: var(--signal); border: 9px solid var(--color-map-marker); box-shadow: 0 0 0 2px #fff; }
 .ban-marker::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px dashed #ffffff8c; }
+.ban-marker.is-old { border-color: var(--color-map-marker-old); background: var(--color-bg-surface); }
 .ban-marker.is-selected { border-width: 11px; box-shadow: 0 0 0 4px var(--signal), 0 0 0 6px var(--color-bg-surface); }
 .leaflet-marker-icon.ban-cluster { display: grid; place-items: center; border-radius: 50%; box-sizing: border-box; background: var(--signal); border: 6px solid var(--color-map-cluster); box-shadow: 0 0 0 2px #fff; color: var(--ink); font-family: var(--font-heading); font-size: 1.25rem; line-height: 1; }
 .user-dot { border-radius: 50%; box-sizing: border-box; background: var(--color-map-user-location); border: 3px solid #fff; box-shadow: 0 0 0 6px #2563eb33; }
@@ -570,6 +571,10 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .detail-missing progress::-moz-progress-bar { background: var(--ink); }
 .detail-missing.is-complete { border-color: var(--color-border-strong); background: var(--color-bg-surface); color: var(--foreground); }
 .detail-map { position: sticky; top: 0; height: calc(100dvh - var(--size-header) - var(--size-line)); min-height: 480px; background: var(--color-bg-map); }
+/* A wrong pin (F5). */
+.pin-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; }
+.pin-moved { min-height: 1.5em; margin: var(--space-2) 0 0; font-weight: 700; }
+.pin-coords { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 /* Suggest a change (F5): "Bantu lengkapi" in the gaps box; "Tambah foto" under it, or on the map on a phone. */
 .detail-missing .suggest-link { width: 100%; min-height: 48px; margin-top: var(--space-3); }
 .detail-col > .add-photo { width: 100%; min-height: 48px; margin-top: var(--space-3); }
@@ -649,6 +654,7 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   .has-photo .detail-map { order: 3; height: 240px; margin: var(--space-4) var(--space-4) 0; overflow: hidden; border: var(--size-hairline) solid var(--color-border-strong); border-radius: var(--radius-lg); }
   .detail-page:not(.has-photo) .leaflet-bottom { margin-bottom: var(--radius-sheet); }
   .detail-missing { order: 4; margin: var(--space-4); }
+  .detail-col > .pin-link { order: 5; margin: 0 var(--space-4) var(--space-4); }
   .detail-col > .action-bar { order: 9; margin: auto 0 0; gap: 8px; }
   .action-bar .contact-link { padding-inline: 12px; white-space: nowrap; }
   .form-card .action-bar { margin-inline: -20px; padding-inline: 20px; }

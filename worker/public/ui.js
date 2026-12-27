@@ -247,6 +247,8 @@
       if (byId('lon')) byId('lon').value = lon.toFixed(6);
     }
     text('pick-note', 'Titik dipilih: ' + lat.toFixed(5) + ', ' + lon.toFixed(5));
+    const { oldLat, oldLon } = state.container?.dataset || {};
+    if (oldLat !== undefined) text('pin-moved', 'Dipindah ' + Math.round(kmBetween([Number(oldLat), Number(oldLon)], lat, lon) * 1000) + ' m');
     if (zoom) state.map.setView([lat, lon], Number(level) || 15, { animate: !reducedMotion() });
   }
   function syncPin() {
@@ -822,7 +824,19 @@
       if (lastArea && document.querySelector('.discovery')?.dataset.view === 'results') { Object.assign(state, lastArea); if (!state.place) addMe(state); }
       load(state);
     }
-    else if (kind === 'picker') { map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin(); }
+    else if (kind === 'picker') {
+      map.on('click', event => setPin(state, event.latlng.lat, event.latlng.lng, false)); syncPin();
+      // An open pin request: show where it was as well as where it was put.
+      const { oldLat, oldLon, lat, lon } = container.dataset;
+      if (oldLat !== undefined && (oldLat !== lat || oldLon !== lon)) map.fitBounds([[Number(oldLat), Number(oldLon)], at], { padding: [56, 56], maxZoom: 17, animate: false });
+    }
+    else if (kind === 'compare') {
+      const old = [Number(container.dataset.oldLat), Number(container.dataset.oldLon)];
+      const put = (point, className, size, label, direction) => window.L.marker(point, { interactive: false, keyboard: false, ...marker(className, size) })
+        .addTo(map).bindTooltip(label, { permanent: true, direction, offset: direction === 'top' ? [0, -40] : [0, 16] });
+      put(old, 'ban-marker is-old', 30, 'Lama', 'bottom'); put(at, 'ban-pin', 40, 'Usulan', 'top');
+      map.fitBounds([old, at], { padding: [56, 56], maxZoom: 18, animate: false });
+    }
     else if (kind === 'drop') {
       map.on('click', event => map.setView(event.latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion() }));
       // Tap, drag, pinch, wheel, zoom button or key: all newer than a lookup still loading. Listened on
@@ -842,6 +856,10 @@
       window.L.marker(at, { interactive: false, keyboard: false, zIndexOffset: 1000, ...marker('ban-marker is-selected', 40) }).addTo(map);
       showMe(state);
       if (!phone()) showNeighbours(state);
+    }
+    if (kind === 'picker' && container.dataset.oldLat !== undefined) {
+      window.L.marker([Number(container.dataset.oldLat), Number(container.dataset.oldLon)], { interactive: false, keyboard: false, ...marker('ban-marker is-old', 30) })
+        .addTo(map).bindTooltip('Lama', { permanent: true, direction: 'bottom', offset: [0, 16] });
     }
     const { nearName, nearLat, nearLon } = container.dataset;
     if (nearLat !== undefined) {
