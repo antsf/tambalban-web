@@ -26,10 +26,25 @@ export async function trackRecords(env: Env, emails: string[]): Promise<Map<stri
   return new Map(results.map(({ email, ...record }) => [email, record]));
 }
 
+export interface Entry {
+  id: string; name: string; lat: number; lon: number; source: string;
+  address: string | null; phone: string | null; hours: string | null; photo: boolean;
+}
 export interface Pair {
-  a: { id: string; name: string; address: string | null };
-  b: { id: string; name: string; address: string | null };
+  a: Entry;
+  b: Entry;
   meters: number;
+  /** The likelier duplicates: the same name, however it is capitalised. */
+  sameName: boolean;
+}
+
+/** How many workshops each filter of the Data page lists, published or not. */
+export async function filterCounts(env: Env): Promise<Record<string, number>> {
+  const slugs = { nomor: "tanpa-nomor", foto: "tanpa-foto", alamat: "alamat-kosong", kota: "tanpa-kota", jam: "tanpa-jam" } as const;
+  const sums = (Object.keys(slugs) as Array<keyof typeof slugs>).map((key) => `SUM(CASE WHEN ${d1.MISSING_SQL[key]} THEN 1 ELSE 0 END) AS "${slugs[key]}"`);
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS "", SUM(CASE WHEN verified = 0 THEN 1 ELSE 0 END) AS "belum-tayang", ${sums.join(", ")} FROM tambal_ban`)
+    .first<Record<string, number | null>>();
+  return Object.fromEntries(Object.entries(row ?? {}).map(([key, count]) => [key, count ?? 0]));
 }
 
 export interface Quality {
@@ -42,20 +57,26 @@ export async function quality(env: Env): Promise<Quality> {
   const count = Object.entries(d1.MISSING_SQL).map(([key, sql]) => `SUM(CASE WHEN ${sql} THEN 1 ELSE 0 END) AS ${key}`).join(", ");
   const totals = await env.DB.prepare(`SELECT COUNT(*) AS published, ${count} FROM tambal_ban WHERE verified = 1`).first<Record<string, number | null>>();
   // A box first (0.001 degrees is about 110 m), the real distance after.
+  const columns = (t: string) => ["id", "name", "lat", "lon", "source", "address", "phone", "whatsapp", "opening_hours", "image_url"].map((c) => `${t}.${c} AS ${t}_${c}`).join(", ");
   const { results } = await env.DB.prepare(
-    `SELECT a.id AS a_id, a.name AS a_name, a.address AS a_address, a.lat AS a_lat, a.lon AS a_lon,
-       b.id AS b_id, b.name AS b_name, b.address AS b_address, b.lat AS b_lat, b.lon AS b_lon
+    `SELECT ${columns("a")}, ${columns("b")}
      FROM tambal_ban a JOIN tambal_ban b ON a.id < b.id AND b.verified = 1 AND ABS(a.lat - b.lat) < 0.001 AND ABS(a.lon - b.lon) < 0.001
      WHERE a.verified = 1 LIMIT 200`,
-  ).all<Record<string, string> & { a_lat: number; a_lon: number; b_lat: number; b_lon: number }>();
+  ).all<Record<string, string | number | null>>();
+  const entry = (r: Record<string, string | number | null>, t: "a" | "b"): Entry => {
+    const text = (c: string) => String(r[`${t}_${c}`] ?? "").trim() || null;
+    return {
+      id: text("id")!, name: text("name") ?? "", lat: Number(r[`${t}_lat`]), lon: Number(r[`${t}_lon`]), source: text("source") ?? "",
+      address: text("address"), phone: text("phone") ?? text("whatsapp"), hours: text("opening_hours"), photo: !!text("image_url"),
+    };
+  };
   const pairs = results
-    .map((r) => ({
-      a: { id: r.a_id!, name: r.a_name!, address: r.a_address ?? null },
-      b: { id: r.b_id!, name: r.b_name!, address: r.b_address ?? null },
-      meters: Math.round(metersBetween(r.a_lat, r.a_lon, r.b_lat, r.b_lon)),
-    }))
+    .map((r) => {
+      const [a, b] = [entry(r, "a"), entry(r, "b")];
+      return { a, b, meters: Math.round(metersBetween(a.lat, a.lon, b.lat, b.lon)), sameName: a.name.toLowerCase() === b.name.toLowerCase() };
+    })
     .filter((pair) => pair.meters <= DUPLICATE_METERS)
-    .sort((x, y) => x.meters - y.meters);
+    .sort((x, y) => Number(y.sameName) - Number(x.sameName) || x.meters - y.meters);
   const { published, ...missing } = totals!;
   return { published: published ?? 0, missing: Object.fromEntries(Object.keys(d1.MISSING_SQL).map((key) => [key, missing[key] ?? 0])) as Quality["missing"], pairs };
 }

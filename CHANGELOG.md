@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Data page: each filter shows how many workshops it lists; the double outline on the filter pills is
+  gone, and on phones they are one row to swipe.
+- *Kualitas data*: the gaps are a bar chart, largest first; duplicate candidates are compared side by
+  side, same name first, with a map link.
+
 ### Fixed
 - A workshop page that does not exist or is unpublished now answers 404 (it answered 200), so search
   engines drop it.

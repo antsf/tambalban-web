@@ -340,7 +340,9 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 .data-search { flex: 1 1 280px; }
 .data-filters select.select { width: auto; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+/* The pill is the span: undo the button look that .chip has on the map screen. */
 .chip { position: relative; }
+label.chip { min-height: 0; padding: 0; border: 0; background: none; }
 .chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .chip span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: var(--line-input); border-radius: var(--radius-pill); font-weight: 700; cursor: pointer; }
 .chip input:checked + span { border-color: var(--ink); background: var(--ink); color: var(--color-bg-surface); }
@@ -697,3 +699,25 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 .queue-kinds { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
 .queue-kinds a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--space-4); border: var(--line-input); border-radius: var(--radius-pill); color: var(--ink); font-weight: 700; }
 .queue-kinds a[aria-current="true"] { border-color: var(--ink); background: var(--ink); color: var(--color-bg-surface); }
+.history.quality { max-width: 880px; }
+.gap-chart { margin: var(--space-3) 0 var(--space-6); padding: 0; list-style: none; }
+.gap-chart a { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: var(--space-1) var(--space-3); min-height: 48px; padding: var(--space-2) 0; color: var(--ink); text-decoration: none; }
+.gap-chart a:hover span { text-decoration: underline; }
+.gap-chart svg { grid-column: 1 / -1; width: 100%; height: var(--space-3); }
+.gap-track { fill: var(--color-bg-subtle); }
+.gap-fill { fill: var(--ink); }
+.pair-list { margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.pair { margin-bottom: var(--space-4); padding: var(--space-4); border: var(--line); border-radius: var(--radius-lg); overflow-wrap: anywhere; }
+.pair h3 { margin: 0 0 var(--space-3); font-weight: 700; }
+.pair-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); }
+.pair-side { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.pair-side dl { width: 100%; margin: 0; }
+.pair-side dl div { display: flex; gap: var(--space-3); padding: var(--space-1) 0; }
+.pair-side dt { flex: 0 0 5.5rem; }
+.pair-side dd { margin: 0; }
+.pair-side .btn { margin-top: auto; }
+/* On phones the filters are one row to swipe, so the list starts near the top. */
+@media (max-width: 767px) {
+  .data-filters .chips { flex-wrap: nowrap; width: 100%; min-width: 0; overflow-x: auto; padding: var(--space-1); }
+  .data-filters .chip { flex: none; }
+}

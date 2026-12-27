@@ -337,7 +337,9 @@ app.get("/admin/data", async (c) => {
   const q: z.infer<typeof adminDataViewSchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
   try {
     const rows = await moderation.listAllWorkshops(c.env, q);
-    return c.html(adminAllDataPage(rows, q, c.req.query("done")));
+    // The counts are a help: the list opens without them.
+    const counts = await quality.filterCounts(c.env).catch(() => undefined);
+    return c.html(adminAllDataPage(rows, q, c.req.query("done"), counts));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }

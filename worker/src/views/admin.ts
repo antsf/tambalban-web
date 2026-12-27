@@ -8,7 +8,7 @@ import { metersBetween } from "../lib/moderation";
 import { CHANGE_FIELDS, CHANGE_LABELS, CLOSED_STATES, LARGE_MOVE_M, REQUEST_TITLES, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
 import type { LogEntry } from "../lib/audit";
-import type { Pair, Quality, TrackRecord } from "../lib/quality";
+import type { Entry as PairEntry, Pair, Quality, TrackRecord } from "../lib/quality";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
 const REJECT_TEXT = "Kiriman tidak tayang dan keluar dari antrian. Datanya tetap tersimpan dan bisa ditayangkan lagi dari Data.";
@@ -398,12 +398,12 @@ const FILTERS: Array<[string, string]> = [
 ];
 const SOURCES: Array<[string, string]> = [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OpenStreetMap"]];
 
-export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string): string {
+export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string, counts?: Record<string, number>): string {
   const limit = query.limit ?? 100;
   const offset = query.offset ?? 0;
   const hasMore = rows.length >= limit;
   const chips = FILTERS.map(
-    ([value, label]) => `<label class="chip"><input type="radio" name="filter" value="${value}"${(query.filter ?? "") === value ? " checked" : ""} /><span>${label}</span></label>`,
+    ([value, label]) => `<label class="chip"><input type="radio" name="filter" value="${value}"${(query.filter ?? "") === value ? " checked" : ""} /><span>${label}${counts ? ` (${counts[value] ?? 0})` : ""}</span></label>`,
   ).join("");
   const body = `
     ${flash(done)}
@@ -464,18 +464,36 @@ const GAPS = [["kota", "tanpa-kota", "Tanpa kota"], ["nomor", "tanpa-nomor", "Ta
 const MERGE_TEXT = "Kolom yang kosong diisi dari entri satunya, ulasannya ikut pindah, dan entri satunya hilang dari peta. Ulasan yang sudah pindah tidak bisa dikembalikan.";
 
 export function adminQualityPage(data: Quality, done?: string): string {
-  const keep = (into: Pair["a"], from: Pair["a"], meters: number) => {
-    const dialog = `merge-${into.id}-${from.id}`;
-    return `<li><p><a class="back-link" href="/admin/workshops/${esc(into.id)}/edit" ${BOOST}>${esc(into.name)}</a> · ${esc(into.address || "Alamat kosong")}</p>
-      <button type="button" class="link-button" data-dialog-open="${esc(dialog)}" aria-haspopup="dialog" aria-label="Pertahankan ${esc(into.name)}, ${meters} m">Pertahankan yang ini</button>
-      ${confirmSheet(dialog, `Pertahankan ${into.name}?`, MERGE_TEXT,
-        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/merge/${esc(into.id)}/${esc(from.id)}" hx-target="#toast">Gabungkan</button>`, "Batal")}</li>`;
+  const gap = ([key, filter, label]: (typeof GAPS)[number]) => {
+    const count = data.missing[key];
+    const percent = data.published ? Math.round((count / data.published) * 100) : 0;
+    // Width as an SVG attribute: no inline style needed.
+    return `<li><a href="/admin/data?filter=${filter}&verified=true" ${BOOST}><span>${label}</span><strong>${count} <small>(${percent}%)</small></strong>
+      <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="gap-track" width="100" height="4"/><rect class="gap-fill" width="${percent}" height="4"/></svg></a></li>`;
   };
-  const body = `${flash(done)}<div class="history"><h1>Kualitas data</h1>
-    <p>${data.published} bengkel tayang.</p>
-    <ul class="history-list">${GAPS.map(([key, filter, label]) => `<li><a class="back-link" href="/admin/data?filter=${filter}&verified=true" ${BOOST}>${label}: ${data.missing[key]}</a></li>`).join("")}</ul>
-    <h2>Mungkin ganda</h2>
-    ${data.pairs.length ? `<ul class="history-list">${data.pairs.map((pair) => `<li><p><strong>Berjarak ${pair.meters} m</strong></p><ul>${keep(pair.a, pair.b, pair.meters)}${keep(pair.b, pair.a, pair.meters)}</ul></li>`).join("")}</ul>` : `<p>Tidak ada dua bengkel tayang dalam ${DUPLICATE_METERS} m.</p>`}
+  const side = (into: PairEntry, from: PairEntry, meters: number) => {
+    const dialog = `merge-${into.id}-${from.id}`;
+    const fields: Array<[string, string | null]> = [["Alamat", into.address], ["Nomor", into.phone], ["Jam buka", into.hours], ["Foto", into.photo ? "Ada" : null]];
+    return `<div class="pair-side">
+      <h4><a class="back-link" href="/admin/workshops/${esc(into.id)}/edit" ${BOOST}>${esc(into.name)}</a></h4>
+      <dl>${fields.map(([label, value]) => `<div><dt>${label}</dt><dd>${value ? esc(value) : noData("Kosong")}</dd></div>`).join("")}
+        <div><dt>Sumber</dt><dd>${into.source === "user" ? "Pengguna" : "OpenStreetMap"}</dd></div></dl>
+      <p>${mapsLink(into, "Google Maps")}</p>
+      <button type="button" class="btn" data-variant="outline" data-dialog-open="${esc(dialog)}" aria-haspopup="dialog" aria-label="Pertahankan ${esc(into.name)}, ${meters} m">Pertahankan yang ini</button>
+      ${confirmSheet(dialog, `Pertahankan ${into.name}?`, MERGE_TEXT,
+        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/merge/${esc(into.id)}/${esc(from.id)}" hx-target="#toast">Gabungkan</button>`, "Batal")}
+    </div>`;
+  };
+  const card = (pair: Pair) => `<li class="pair"><h3>${pair.sameName ? "Nama sama" : "Nama beda"} · ${pair.meters} m</h3>
+    <div class="pair-sides">${side(pair.a, pair.b, pair.meters)}${side(pair.b, pair.a, pair.meters)}</div></li>`;
+  const body = `${flash(done)}<div class="history quality"><h1>Kualitas data</h1>
+    <h2>Data yang kosong</h2>
+    <p>Dari ${data.published} bengkel tayang. Ketuk untuk membuka daftarnya.</p>
+    <ul class="gap-chart">${[...GAPS].sort((x, y) => data.missing[y[0]] - data.missing[x[0]]).map(gap).join("")}</ul>
+    <h2>Mungkin ganda (${data.pairs.length})</h2>
+    ${data.pairs.length
+      ? `<p>Berjarak paling jauh ${DUPLICATE_METERS} m, nama sama lebih dulu. Toko berbeda bisa bersebelahan: cek sebelum menggabungkan.</p><ul class="pair-list">${data.pairs.map(card).join("")}</ul>`
+      : `<p>Tidak ada dua bengkel tayang dalam ${DUPLICATE_METERS} m.</p>`}
   </div>`;
   return layout({ title: "Kualitas data", active: "quality", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }
