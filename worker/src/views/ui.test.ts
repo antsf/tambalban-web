@@ -1450,7 +1450,7 @@ describe("suggested changes in the views (F5)", () => {
     expect(closed).toContain("<span>Dilaporkan tutup</span>");
     expect(closed).toContain("Sudah pindah");
     expect(closed).toContain("2 laporan tutup");
-    expect(closed).toMatch(/type="submit"[^>]*>Batalkan terbit<\/button>/);
+    expect(closed).toMatch(/type="submit"[^>]*>Tandai tutup<\/button>/);
     expect(closed).toContain(">Tetap tayang</button>");
     const other = { id: "w-2", name: "Ban <Dua>", address: "Jalan Dua", lat: change.workshop.lat + 0.0005, lon: change.workshop.lon, verified: true };
     const twin = adminQueuePage([], { suggestions: [report({ kind: "duplicate", other })] }, NOW);

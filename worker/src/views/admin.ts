@@ -208,7 +208,7 @@ function changePanel(change: PendingChange, nextId: string, now: Date, closures 
       <dl id="diff-${field}"><div><dt>Sekarang</dt><dd>${changeValue(field, current(field), w.name)}</dd></div><div><dt>Usulan</dt><dd>${changeValue(field, change.changes[field], w.name)}</dd></div></dl>
     </li>`).join("");
   const report = change.kind === "closed" || change.kind === "duplicate";
-  const act = change.kind === "duplicate" && !change.other ? "" : report ? "Batalkan terbit" : change.to ? "Terapkan lokasi baru" : "Terapkan yang dicentang";
+  const act = change.kind === "duplicate" && !change.other ? "" : change.kind === "closed" ? "Tandai tutup" : report ? "Batalkan terbit" : change.to ? "Terapkan lokasi baru" : "Terapkan yang dicentang";
   const moved = change.to ? Math.round(metersBetween(w.lat, w.lon, change.to.lat, change.to.lon)) : 0;
   const what = change.to ? `${moved > LARGE_MOVE_M ? `<div class="duplicate"><p><strong>Geseran besar.</strong> Periksa apakah masih bengkel yang sama.</p></div>` : ""}
     <div class="review-map" data-map="compare" data-lat="${change.to.lat}" data-lon="${change.to.lon}" data-old-lat="${w.lat}" data-old-lon="${w.lon}" role="region" aria-label="Peta posisi lama dan usulan"></div>

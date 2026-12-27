@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   engines drop it.
 
 ### Added
+- A closure report now marks the workshop *closed*: its page answers 410 and offers the closest open
+  ones. `status` and `closed_at` follow `verified` by trigger. **Apply D1 migration
+  `0005_workshop_status.sql`**; until then everything works as before, without the closed state.
+- `GET /api/workshops` and `/api/v2/workshops` accept `near=lat,lon` (closest first, `distance_m`) and
+  `limit` (max 200), and say `X-Truncated: true` when there is more. Calls without them are unchanged.
 - `/api/v2` routes for the Android app: send a suggestion of any kind, list one's own, and find the
   workshops a duplicate report may point at.
 - *Sudah tutup?* and *Data ganda?* on a workshop page: report, after sign-in, that a workshop closed or

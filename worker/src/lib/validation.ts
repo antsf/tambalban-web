@@ -156,6 +156,8 @@ export const bboxSchema = z
     maxLat: z.coerce.number().optional(),
     minLng: z.coerce.number().optional(),
     maxLng: z.coerce.number().optional(),
+    near: z.string().regex(/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/).transform((v) => v.split(",").map(Number) as [number, number]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
   })
   .refine(
     (v) =>

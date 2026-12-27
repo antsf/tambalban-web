@@ -215,7 +215,7 @@ const WORKSHOP_SELECT_D1 = WORKSHOP_COLUMNS.join(", ");
 // Supabase's equivalent (fetchVerifiedWorkshops in supabase.ts) has no explicit cap — the
 // sitemap and unbounded map view both rely on getting every verified row back. 1000 covers
 // today's ~440 verified rows with headroom; raise again if that stops being true.
-const WORKSHOP_ROW_CAP = 1000;
+export const WORKSHOP_ROW_CAP = 1000;
 
 /**
  * Read-only, public. Always filters verified=1 — the D1 equivalent of the
@@ -223,7 +223,7 @@ const WORKSHOP_ROW_CAP = 1000;
  */
 export async function fetchVerifiedWorkshopsD1(
   env: Env,
-  opts: { search?: string; bbox?: { minLat: number; maxLat: number; minLng: number; maxLng: number } } = {},
+  opts: { search?: string; bbox?: { minLat: number; maxLat: number; minLng: number; maxLng: number }; near?: [number, number]; limit?: number } = {},
 ): Promise<WorkshopRowD1[]> {
   const conditions: string[] = ["verified = 1"];
   const params: unknown[] = [];
@@ -238,7 +238,15 @@ export async function fetchVerifiedWorkshopsD1(
     params.push(escaped, escaped);
   }
 
-  const sql = `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE ${conditions.join(" AND ")} ORDER BY name ASC LIMIT ${WORKSHOP_ROW_CAP}`;
+  // Flat distance orders points well enough here; a degree of longitude shrinks with latitude.
+  let order = "name ASC";
+  if (opts.near) {
+    order = "(lat - ?) * (lat - ?) + (lon - ?) * (lon - ?) * ? ASC";
+    const [lat, lon] = opts.near;
+    params.push(lat, lat, lon, lon, Math.cos((lat * Math.PI) / 180) ** 2);
+  }
+  // One more than asked, so the caller can say there was more.
+  const sql = `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE ${conditions.join(" AND ")} ORDER BY ${order} LIMIT ${(opts.limit ?? WORKSHOP_ROW_CAP) + 1}`;
   const { results } = await env.DB.prepare(sql).bind(...params).all<WorkshopRowD1>();
   return results;
 }

@@ -10,6 +10,7 @@ import { setSessionCookie } from "./lib/admin-auth";
 import { resizeUploadImage } from "./lib/image";
 
 vi.mock("./lib/d1", () => ({
+  WORKSHOP_ROW_CAP: 1000,
   fetchUnverifiedD1: vi.fn(),
   fetchAllWorkshopsD1: vi.fn(),
   fetchQueueD1: vi.fn(),
@@ -1113,5 +1114,19 @@ describe("a workshop that is not on the map", () => {
   it("answers 404, so search engines drop it", async () => {
     vi.mocked(d1.fetchWorkshopByIdD1).mockReset().mockResolvedValue(null);
     expect((await app.request("/workshops/33333333-3333-4333-8333-000000000001", {}, env)).status).toBe(404);
+  });
+});
+
+describe("a closed workshop", () => {
+  const SHOP = "33333333-3333-4333-8333-000000000001";
+  it("answers 410 and offers the closest open ones", async () => {
+    vi.mocked(d1.fetchWorkshopByIdD1).mockReset().mockResolvedValue(null);
+    vi.mocked(d1.fetchVerifiedWorkshopsD1).mockReset().mockResolvedValue([]);
+    const DB = { prepare: () => ({ bind: () => ({ first: async () => ({ id: SHOP, name: "Ban <Tutup>", lat: -6.25, lon: 106.79 }) }) }) };
+    const res = await app.request(`/workshops/${SHOP}`, {}, { ...env, DB } as never);
+    expect(res.status).toBe(410);
+    const html = await res.text();
+    expect(html).toContain("Bengkel ini sudah tutup");
+    expect(html).toContain("Ban &lt;Tutup&gt;");
   });
 });
