@@ -52,7 +52,7 @@ import {
 } from "./views/pages";
 import { serviceWorkerSource } from "./views/service-worker";
 import { BUILD_ID } from "./lib/version";
-import { adminQueuePage, adminHistoryPage, adminQualityPage, adminEditPage, adminAllDataPage, adminDataList } from "./views/admin";
+import { adminQueuePage, adminHistoryPage, adminQualityPage, adminEditPage, adminAllDataPage, adminDataList, dataPager, DATA_PAGE } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
@@ -336,11 +336,11 @@ app.get("/admin/data", async (c) => {
   const parsed = adminDataViewSchema.safeParse(c.req.query());
   const q: z.infer<typeof adminDataViewSchema> = parsed.success ? parsed.data : { limit: 100, offset: 0 };
   try {
-    const rows = await moderation.listAllWorkshops(c.env, q);
+    const rows = await moderation.listAllWorkshops(c.env, { ...q, limit: DATA_PAGE + 1 });
     // The counts are a help: the list opens without them.
     const counts = await quality.filterCounts(c.env).catch(() => undefined);
     const id = moderation.parseId(c.req.query("id") ?? "");
-    const shown = id ?? rows[0]?.id;
+    const shown = id ?? rows[0]?.id; // the spare row is never the first
     const selected = shown ? await moderation.reviewItem(c.env, shown).catch(() => null) : null;
     return c.html(adminAllDataPage(rows, { ...q, id: id ?? undefined }, c.req.query("done"), counts, selected));
   } catch {
@@ -862,8 +862,8 @@ app.get("/api/admin/workshops", async (c) => {
   const parsed = adminDataViewSchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
   try {
-    const rows = await moderation.listAllWorkshops(c.env, parsed.data);
-    return c.html(adminDataList(rows, parsed.data));
+    const rows = await moderation.listAllWorkshops(c.env, { ...parsed.data, limit: DATA_PAGE + 1 });
+    return c.html(adminDataList(rows, parsed.data) + dataPager(rows.length, parsed.data, true));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -879,7 +879,7 @@ function goTo(c: Context<{ Bindings: Env }>, path: string) {
 function dataPath(kembali: string | undefined, id: string, done: "published" | "unpublished"): string {
   const from = new URLSearchParams(kembali ?? "");
   const to = new URLSearchParams();
-  for (const key of ["search", "filter", "source"]) if (from.get(key)) to.set(key, from.get(key)!);
+  for (const key of ["search", "filter", "source", "offset"]) if (from.get(key)) to.set(key, from.get(key)!);
   to.set("id", id);
   to.set("done", done);
   return `/admin/data?${to}`;

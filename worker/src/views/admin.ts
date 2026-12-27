@@ -16,7 +16,8 @@ const CLOSE_TEXT = "Bengkel ini hilang dari peta, dan halamannya mengatakan suda
 const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
 /** Messages shown after a redirect, keyed by the `done` query value. */
 const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."], ["merged", "Digabungkan."], ["unpublished", "Terbit dibatalkan."]]);
-const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
+/** ui.js lifts this into the toast; without scripts it reads where it stands. */
+const flash = (done?: string) => (DONE.has(done ?? "") ? `<div data-flash>${successToast(DONE.get(done!)!)}</div>` : "");
 
 const blank = (value: string | null | undefined) => !value?.trim();
 const shortAddress = (w: Workshop) => [w.address, w.city].filter((v) => !blank(v)).join(", ");
@@ -365,7 +366,22 @@ export interface AdminDataQuery {
 function dataKeep(query: AdminDataQuery): URLSearchParams {
   const keep = new URLSearchParams();
   for (const key of ["search", "filter", "source"] as const) if (query[key]) keep.set(key, query[key]!);
+  if (query.offset) keep.set("offset", String(query.offset));
   return keep;
+}
+
+export const DATA_PAGE = 20;
+
+/** Previous and next page of the Data list. `rows` holds one more than a page when there is a next one. */
+export function dataPager(rows: number, query: AdminDataQuery, oob = false): string {
+  const offset = query.offset ?? 0;
+  const link = (to: number, label: string) => {
+    const params = dataKeep({ ...query, offset: to });
+    return `<a class="btn" data-variant="outline" href="/admin/data${params.size ? `?${esc(params.toString())}` : ""}" ${BOOST}>${label}</a>`;
+  };
+  const prev = offset ? link(Math.max(0, offset - DATA_PAGE), "Sebelumnya") : "";
+  const next = rows > DATA_PAGE ? link(offset + DATA_PAGE, "Berikutnya") : "";
+  return `<nav id="data-pager" class="data-pager" aria-label="Halaman daftar"${oob ? ' hx-swap-oob="true"' : ""}>${prev || next ? `${prev}<span>Halaman ${Math.floor(offset / DATA_PAGE) + 1}</span>${next}` : ""}</nav>`;
 }
 
 const sourceName = (source: string) => (source === "user" ? "Pengguna" : source === "osm" ? "OpenStreetMap" : esc(source));
@@ -385,7 +401,7 @@ function dataRow(row: Workshop, query: AdminDataQuery, currentId?: string): stri
 
 export function adminDataList(rows: Workshop[], query: AdminDataQuery = {}, currentId?: string): string {
   if (!rows.length) return `<li class="queue-empty">Tidak ada data yang cocok.</li>`;
-  return rows.map((row) => dataRow(row, query, currentId)).join("");
+  return rows.slice(0, DATA_PAGE).map((row) => dataRow(row, query, currentId)).join("");
 }
 
 function dataPanel(item: ReviewItem, query: AdminDataQuery): string {
@@ -419,9 +435,6 @@ const FILTERS: Array<[string, string]> = [
 const SOURCES: Array<[string, string]> = [["", "Semua sumber"], ["user", "Pengguna"], ["osm", "OpenStreetMap"]];
 
 export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?: string, counts?: Record<string, number>, selected?: ReviewItem | null): string {
-  const limit = query.limit ?? 100;
-  const offset = query.offset ?? 0;
-  const hasMore = rows.length >= limit;
   const chips = FILTERS.map(
     ([value, label]) => `<label class="chip"><input type="radio" name="filter" value="${value}"${(query.filter ?? "") === value ? " checked" : ""} /><span>${label}${counts ? ` (${counts[value] ?? 0})` : ""}</span></label>`,
   ).join("");
@@ -430,13 +443,12 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?:
     <section class="queue-list" aria-label="Daftar bengkel">
       <header class="queue-head"><div><h1>Data bengkel</h1><p>Temukan data yang bolong</p></div></header>
       <form class="data-filters" hx-get="/api/admin/workshops" hx-target="#data-list" hx-swap="innerHTML" hx-sync="closest form:replace" hx-trigger="submit, change">
-        <input type="hidden" name="limit" value="${limit}" />
         <input name="search" type="search" class="input data-search" value="${esc(query.search ?? "")}" placeholder="Nama, alamat, atau kota" aria-label="Cari nama, alamat, atau kota" />
         <fieldset class="chips"><legend class="sr-only">Saring data</legend>${chips}</fieldset>
         <select name="source" class="select" aria-label="Filter sumber">${SOURCES.map(([v, label]) => `<option value="${v}"${(query.source ?? "") === v ? " selected" : ""}>${label}</option>`).join("")}</select>
       </form>
-      <ul id="data-list" class="queue-cards" data-offset="${offset}" data-limit="${limit}" data-exhausted="${!hasMore}">${adminDataList(rows, query, selected?.id)}</ul>
-      ${button("Muat lebih banyak", { variant: "outline", action: "load-more", id: "load-more", className: "mt-4 full-width", hidden: !hasMore })}
+      <ul id="data-list" class="queue-cards">${adminDataList(rows, query, selected?.id)}</ul>
+      ${dataPager(rows.length, query)}
     </section>
     ${selected ? dataPanel(selected, query) : ""}
   </div>`;

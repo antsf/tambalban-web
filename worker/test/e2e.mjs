@@ -324,7 +324,7 @@ console.log("\n[7] Admin pages");
     const data = await get("/admin/data", { cookie });
     check("admin data page 200", data.status === 200);
     check("data page has its heading", data.text.includes("Data bengkel"));
-    check("data page exposes load-more pagination", data.text.includes('data-action="load-more"') && data.text.includes('src="/ui.js"'));
+    check("data page is paged", data.text.includes('id="data-pager"') && data.text.includes('src="/ui.js"'));
     check("data page has filters", data.text.includes('name="filter"') && data.text.includes('name="source"'));
 
     const users = await get("/admin/users", { cookie });

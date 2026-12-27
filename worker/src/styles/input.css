@@ -131,6 +131,8 @@ div.ad-slot { margin-top: var(--space-6); border-radius: var(--radius-lg); }
 .site-version { flex-basis: 100%; text-align: center; font-size: .75rem; }
 .toast-region { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); width: calc(100% - 32px); max-width: 460px; z-index: 100; }
 .toast-region .alert { border: var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); animation: notice-in 160ms ease-out; }
+.toast-region .alert { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.toast-close { min-width: 44px; min-height: 44px; font-size: 1.5rem; line-height: 1; }
 .notice-error { background: var(--color-status-danger-bg); color: var(--color-status-danger-fg); }
 .notice-success { background: var(--color-status-success-bg); color: var(--color-status-success-fg); }
 
@@ -681,3 +683,15 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 div.queue-item { cursor: default; }
 .review-stars { color: var(--ink); letter-spacing: .1em; }
 .queue-list .data-search { flex-basis: 100%; }
+
+.data-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-4); }
+.data-pager:empty { display: none; }
+.to-top { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 30; background: var(--color-bg-surface); box-shadow: var(--shadow-overlay); }
+.to-top[hidden] { display: none; }
+/* The panel stays in view while the list beside it scrolls. */
+@media (min-width: 960px) {
+  .queue-layout > .review { position: sticky; top: 5.5rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; }
+}
+@media (max-width: 767px) {
+  body:has(.queue-layout[data-view="review"]) .to-top { display: none; }
+}
