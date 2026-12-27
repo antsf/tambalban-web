@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- A workshop page that does not exist or is unpublished now answers 404 (it answered 200), so search
+  engines drop it.
+
 ### Added
 - *Sudah tutup?* and *Data ganda?* on a workshop page: report, after sign-in, that a workshop closed or
   moved, or that it is the same as another within 200 m. Nothing changes until an admin takes one off the

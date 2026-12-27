@@ -621,7 +621,7 @@ describe("logout", () => {
 describe("workshop detail page", () => {
   it("returns not-found page for a malformed id", async () => {
     const res = await app.request("/workshops/not-a-uuid", {}, env);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const body = await res.text();
     expect(body).toContain("Bengkel tidak ditemukan");
     expect(d1.fetchWorkshopByIdD1).not.toHaveBeenCalled();
@@ -1108,3 +1108,10 @@ describe("suggesting a change (F5)", () => {
   });
 });
 
+
+describe("a workshop that is not on the map", () => {
+  it("answers 404, so search engines drop it", async () => {
+    vi.mocked(d1.fetchWorkshopByIdD1).mockReset().mockResolvedValue(null);
+    expect((await app.request("/workshops/33333333-3333-4333-8333-000000000001", {}, env)).status).toBe(404);
+  });
+});

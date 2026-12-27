@@ -115,10 +115,10 @@ app.get("/", async (c) => {
 app.get("/workshops/:id", async (c) => {
   const s = await getSession(c);
   const id = moderation.parseId(c.req.param("id"));
-  if (!id) return c.html(workshopDetailPage(null, s));
+  if (!id) return c.html(workshopDetailPage(null, s), 404);
   try {
     const w = await d1.fetchWorkshopByIdD1(c.env, id);
-    return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s, adsOn(c.env)));
+    return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s, adsOn(c.env)), w ? 200 : 404);
   } catch {
     return c.html(workshopDetailPage(null, s), 502);
   }
