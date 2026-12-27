@@ -629,7 +629,7 @@ export function adminLoginPage(error?: string, shared = true): string {
         ${field("password", "Password", "", { type: "password", required: true })}
         <button class="w-full rounded-lg bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primaryHover">Masuk</button>
       </form>` : ""}
-      <p><a class="pin-link" href="/login?next=/admin">Masuk dengan akun admin</a></p>
+      <p><a ${shared ? 'class="pin-link"' : 'class="btn" data-variant="primary"'} href="/login?next=/admin">Masuk dengan akun admin</a></p>
     </div>`;
   return layout({ title: "Login admin", active: "admin-login", admin: true, bodyClass: "flex min-h-screen flex-col" }, body);
 }

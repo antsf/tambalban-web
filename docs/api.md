@@ -20,7 +20,8 @@ Two mechanisms, by design — never mixed, never a third added:
    (Supabase-era) accounts are verified against Supabase Auth on their first post-migration
    login and lazily backfilled into D1 — a login "just working" for an old account isn't a
    separate user store, it's this fallback.
-2. **Admins** (`/api/admin/*`): a single shared `ADMIN_PASSWORD`, exchanged via
+2. **Admins** (`/api/admin/*`): an account whose `users.role` is `admin`, signed in as usual. The shared
+   password below is off in production (`ADMIN_SHARED_PASSWORD="0"`). When on, it is one `ADMIN_PASSWORD`, exchanged via
    `POST /api/admin/login` for an HMAC-signed session cookie (`tb_admin_session`). Not a
    per-user role — one password for whoever reviews submissions. Unchanged by the D1 migration.
 
@@ -367,7 +368,7 @@ in the route handler (`lib/d1.ts`'s `insertWorkshopD1`), not the database.
 
 ### POST /api/admin/login
 
-Public endpoint, rate-limited. Authenticates the shared admin password and issues a signed
+Public endpoint, rate-limited; answers 403 while the shared password is off. Authenticates the shared admin password and issues a signed
 session cookie.
 
 **Rate limit:** 5 attempts / 60 seconds / IP (brute-force guard), checked before the password

@@ -18,7 +18,8 @@ this site is just another front door onto the shared `tambal_ban` table.
   token rides in an HttpOnly cookie (`tb_access_token`).
 - Submit form (login required, rate-limited) inserting `source='user'`, `verified=false`;
   an admin flips `verified=true` to publish. Indonesia-bounds validated server-side (Zod).
-- Admin gate: shared `ADMIN_PASSWORD` + HMAC-signed cookie, scoped to `/admin/*`. The admin
+- Admin gate: an account with `role = 'admin'`. The shared `ADMIN_PASSWORD` is off
+  (`ADMIN_SHARED_PASSWORD` is `"0"` in `wrangler.jsonc`). The admin
   queue supports publish/remove, bulk publish/remove, an all-data page with infinite scroll,
   and users + reviews management pages.
 - Nominatim geocoding proxied through `GET /api/geocode` (server sets `User-Agent`, rate-limits, and
@@ -45,7 +46,8 @@ Fill in `worker/.dev.vars` for local dev (secrets, gitignored — generate from 
 - `NEXT_PUBLIC_SUPABASE_URL` — Supabase dashboard → Settings → API → Project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — dashboard → Settings → API → anon key (public, RLS-scoped)
 - `SUPABASE_SERVICE_ROLE_KEY` — dashboard → Settings → API → `service_role` secret. Server-only, never commit.
-- `ADMIN_PASSWORD` — whatever you want to log into `/admin` with.
+- `ADMIN_PASSWORD` — the shared `/admin` password. It only works with `ADMIN_SHARED_PASSWORD=1`, which
+  local runs of `npm run test:e2e` need in `.dev.vars`.
 - `ADMIN_SESSION_SECRET` — random 32+ char string, e.g. `openssl rand -hex 32`.
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` (optional, both) — turn on *Lupa password?*. Mail goes out
   through that Gmail account's SMTP server (about 500 a day). Use an account made for TambalBan, turn on

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- The shared admin password is off (`ADMIN_SHARED_PASSWORD` `"0"`): admins sign in with their own
+  account. Existing shared-password sessions stop working on deploy.
+
 ### Fixed
 - Admin: choosing a row or saving a decision no longer jumps the page on wide screens; "done" and
   error messages are a toast (success leaves after 4 seconds, errors until closed).
