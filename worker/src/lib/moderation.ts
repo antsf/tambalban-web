@@ -3,6 +3,8 @@
 // validation and the DB calls were duplicated byte-for-byte before this file existed
 // (refresh-plan M2, "One service layer").
 import type { Env } from "./env";
+import type { Actor } from "./admin-auth";
+import { audited } from "./audit";
 import * as d1 from "./d1";
 import type { adminDataViewSchema } from "./validation";
 import type { Workshop } from "./supabase";
@@ -43,20 +45,36 @@ export async function listAllWorkshops(env: Env, query: AdminWorkshopsQuery) {
   return rows.map(d1.toWorkshop);
 }
 
-export function publishWorkshop(env: Env, id: string): Promise<void> {
-  return d1.publishWorkshopD1(env, id);
+/** Every admin write to a workshop goes through here, so each one is logged (F9). */
+export function publishWorkshop(env: Env, actor: Actor, id: string): Promise<void> {
+  return audited(env, actor, "publish", [id], () => d1.publishWorkshopD1(env, id));
 }
 
-export function removeWorkshop(env: Env, id: string): Promise<void> {
-  return d1.removeWorkshopD1(env, id);
+export function unpublishWorkshop(env: Env, actor: Actor, id: string): Promise<void> {
+  return audited(env, actor, "unpublish", [id], () => d1.unpublishWorkshopD1(env, id));
 }
 
-export function bulkPublish(env: Env, ids: string[]): Promise<void> {
-  return d1.bulkPublishD1(env, ids);
+export function editWorkshop(env: Env, actor: Actor, id: string, data: d1.WorkshopEditInput): Promise<void> {
+  return audited(env, actor, data.publish ? "edit_publish" : "edit", [id], () => d1.updateWorkshopD1(env, id, data));
 }
 
-export function bulkRemove(env: Env, ids: string[]): Promise<void> {
-  return d1.bulkRemoveD1(env, ids);
+/** Needs migration 0005: a status the queue and the map both leave out, with the row kept. */
+export function setStatus(env: Env, actor: Actor, id: string, status: "rejected" | "closed"): Promise<void> {
+  const closedAt = status === "closed" ? new Date().toISOString() : null;
+  return audited(env, actor, status === "closed" ? "close" : "reject", [id], () =>
+    env.DB.prepare("UPDATE tambal_ban SET verified = 0, status = ?, closed_at = ? WHERE id = ?").bind(status, closedAt, id).run());
+}
+
+export function removeWorkshop(env: Env, actor: Actor, id: string): Promise<void> {
+  return audited(env, actor, "delete", [id], () => d1.removeWorkshopD1(env, id));
+}
+
+export function bulkPublish(env: Env, actor: Actor, ids: string[]): Promise<void> {
+  return audited(env, actor, "publish", ids, (group) => d1.bulkPublishD1(env, group));
+}
+
+export function bulkRemove(env: Env, actor: Actor, ids: string[]): Promise<void> {
+  return audited(env, actor, "delete", ids, (group) => d1.bulkRemoveD1(env, group));
 }
 
 // ---------- web review screens ----------

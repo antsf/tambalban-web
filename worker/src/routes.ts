@@ -3,7 +3,9 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { Env } from "./lib/env";
 import * as d1 from "./lib/d1";
+import * as audit from "./lib/audit";
 import * as auth from "./lib/auth";
+import { hasColumn } from "./lib/columns";
 import * as workshops from "./lib/workshops";
 import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
@@ -49,7 +51,7 @@ import {
 } from "./views/pages";
 import { serviceWorkerSource } from "./views/service-worker";
 import { BUILD_ID } from "./lib/version";
-import { adminQueuePage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
+import { adminQueuePage, adminHistoryPage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
@@ -287,9 +289,18 @@ app.get("/admin", async (c) => {
   try {
     // A failed read of suggestions (say, before its migration) must not take the submissions down with it.
     const [items, suggestions] = await Promise.all([moderation.reviewQueue(c.env), changes.pendingChanges(c.env).catch(() => null)]);
-    return c.html(adminQueuePage(items, { id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done"), suggestions }));
+    return c.html(adminQueuePage(items, { canReject: await hasColumn(c.env, "tambal_ban", "status"), id: c.req.query("id"), selecting: c.req.query("pilih") === "1", done: c.req.query("done"), suggestions }));
   } catch {
     return c.html(errorToast("Gagal memuat antrian."), 500);
+  }
+});
+
+app.get("/admin/riwayat", async (c) => {
+  if (!(await requireAdmin(c))) return c.redirect("/admin/login");
+  try {
+    return c.html(adminHistoryPage(await audit.history(c.env), c.req.query("done")));
+  } catch {
+    return c.html(errorToast("Gagal memuat riwayat."), 500);
   }
 });
 
@@ -301,7 +312,7 @@ app.get("/admin/workshops/:id/edit", async (c) => {
     const item = await moderation.reviewItem(c.env, id);
     if (!item) return c.notFound();
     const queue = item.source === "user" && !item.verified ? await moderation.reviewQueue(c.env) : [];
-    return c.html(adminEditPage(item, queue));
+    return c.html(adminEditPage(item, queue, new Date(), await hasColumn(c.env, "tambal_ban", "status")));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }
@@ -867,11 +878,12 @@ function queuePath(next: string, done: "published" | "deleted" | "applied" | "re
  * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on one row
  */
 app.post("/api/admin/submissions/:id/publish", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await moderation.publishWorkshop(c.env, id);
+    await moderation.publishWorkshop(c.env, actor, id);
     const next = c.req.query("next");
     if (next !== undefined) return goTo(c, queuePath(next, "published"));
     const row = await d1.fetchAdminWorkshopD1(c.env, id);
@@ -897,11 +909,12 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
  * @sideeffect DELETEs one row from tambal_ban
  */
 app.post("/api/admin/submissions/:id/remove", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await moderation.removeWorkshop(c.env, id);
+    await moderation.removeWorkshop(c.env, actor, id);
     const next = c.req.query("next");
     if (next !== undefined) return goTo(c, queuePath(next, "deleted"));
     return c.body(null);
@@ -991,7 +1004,8 @@ const EDIT_LABELS: Record<string, string> = {
  * @sideeffect Updates one tambal_ban row
  */
 app.post("/api/admin/workshops/:id", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   let body: unknown;
@@ -1010,7 +1024,7 @@ app.post("/api/admin/workshops/:id", async (c) => {
   try {
     const before = await d1.fetchAdminWorkshopD1(c.env, id);
     if (!before) return c.html(errorToast("Bengkel tidak ditemukan."), 404);
-    await d1.updateWorkshopD1(c.env, id, { ...fields, publish: publish === "1" });
+    await moderation.editWorkshop(c.env, actor, id, { ...fields, publish: publish === "1" });
     const queued = before.source === "user" && !before.verified;
     if (queued && publish === "1") return goTo(c, queuePath(c.req.query("next") ?? "", "published"));
     return goTo(c, queued ? `/admin?id=${id}&done=saved` : `/admin/data?done=${publish === "1" ? "published" : "saved"}`);
@@ -1032,15 +1046,60 @@ app.post("/api/admin/workshops/:id", async (c) => {
  * @sideeffect Updates tambal_ban.verified on one row
  */
 app.post("/api/admin/workshops/:id/unpublish", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   const id = moderation.parseId(c.req.param("id"));
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
-    await d1.unpublishWorkshopD1(c.env, id);
+    await moderation.unpublishWorkshop(c.env, actor, id);
     const row = await d1.fetchAdminWorkshopD1(c.env, id);
     return c.html(successToast("Terbit dibatalkan.") + (row ? adminDataRowUpdate(d1.toWorkshop(row)) : ""));
   } catch {
     return c.html(errorToast("Gagal membatalkan terbit."), 502);
+  }
+});
+
+/** Admin-only. Puts one history entry's old values back; the revert is logged too. */
+app.post("/api/admin/riwayat/:id/revert", async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    const result = await audit.revert(c.env, actor, id);
+    if (result === "changed") return c.html(errorToast("Sudah diubah lagi sesudahnya. Kembalikan yang lebih baru dulu."), 409);
+    if (result === "gone") return c.html(errorToast("Tidak ada yang bisa dikembalikan."), 404);
+    return goTo(c, "/admin/riwayat?done=reverted");
+  } catch {
+    return c.html(errorToast("Gagal mengembalikan."), 502);
+  }
+});
+
+/** Admin-only. Rejects a submission, keeping its row (needs migration 0005). */
+app.post("/api/admin/submissions/:id/reject", async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    await moderation.setStatus(c.env, actor, id, "rejected");
+    return goTo(c, queuePath(c.req.query("next") ?? "", "rejected"));
+  } catch {
+    return c.html(errorToast("Gagal menolak kiriman."), 502);
+  }
+});
+
+/** Admin-only. Marks a published workshop closed (needs migration 0005). */
+app.post("/api/admin/workshops/:id/close", async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
+  const id = moderation.parseId(c.req.param("id"));
+  if (!id) return c.json({ error: "Invalid ID" }, 400);
+  try {
+    await moderation.setStatus(c.env, actor, id, "closed");
+    return goTo(c, "/admin/data?done=closed");
+  } catch {
+    return c.html(errorToast("Gagal menandai tutup."), 502);
   }
 });
 
@@ -1060,13 +1119,14 @@ app.post("/api/admin/workshops/:id/unpublish", async (c) => {
  * @sideeffect PATCHes tambal_ban.verified=true, verified_at=now() on the given rows
  */
 app.post("/api/admin/bulk/publish", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
   const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await moderation.bulkPublish(c.env, ids);
+    await moderation.bulkPublish(c.env, actor, ids);
     return c.html(successToast(`${ids.length} kiriman diterbitkan.`));
   } catch {
     return c.html(errorToast("Gagal menerbitkan."), 502);
@@ -1086,13 +1146,14 @@ app.post("/api/admin/bulk/publish", async (c) => {
  * @sideeffect DELETEs the given rows from tambal_ban
  */
 app.post("/api/admin/bulk/remove", async (c) => {
-  if (!(await requireAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await c.req.json(); } catch { return c.json({ error: "Invalid" }, 400); }
   const ids = moderation.parseIdList(body);
   if (!ids.length) return c.json({ error: "No IDs" }, 400);
   try {
-    await moderation.bulkRemove(c.env, ids);
+    await moderation.bulkRemove(c.env, actor, ids);
     return c.html(successToast(`${ids.length} kiriman dihapus.`));
   } catch {
     return c.html(errorToast("Gagal menghapus."), 502);

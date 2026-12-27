@@ -9,6 +9,12 @@ import type { Env } from "./lib/env";
 import { setSessionCookie } from "./lib/admin-auth";
 import { resizeUploadImage } from "./lib/image";
 
+// The log is tested on a real D1 (lib/audit.test.ts); here only the write it wraps matters.
+vi.mock("./lib/audit", () => ({
+  audited: (_env: unknown, _actor: unknown, _action: string, ids: string[], write: (group: string[]) => Promise<unknown>) => write(ids),
+  history: vi.fn(async () => []),
+  revert: vi.fn(async () => "reverted"),
+}));
 vi.mock("./lib/d1", () => ({
   WORKSHOP_ROW_CAP: 1000,
   fetchUnverifiedD1: vi.fn(),

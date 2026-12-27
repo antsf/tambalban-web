@@ -307,13 +307,15 @@ export interface OwnSubmissionRow {
   verified: number;
   /** Set on publishing and kept on unpublishing: unverified with a date means an admin took it down. */
   verified_at: string | null;
+  /** Absent before migration 0005. */
+  status?: string;
   /** Orders Profil's list together with the contributor's change requests. */
   created_at?: string;
 }
 
 /** A contributor's own workshops for Profil, newest first. `userId` comes from the session, never a request. */
 export async function fetchOwnSubmissionsD1(env: Env, userId: string): Promise<OwnSubmissionRow[]> {
-  const { results } = await env.DB.prepare("SELECT id, name, verified, verified_at, created_at FROM tambal_ban WHERE user_id = ? ORDER BY created_at DESC LIMIT 100")
+  const { results } = await env.DB.prepare(`SELECT id, name, verified, verified_at, created_at${(await hasColumn(env, "tambal_ban", "status")) ? ", status" : ""} FROM tambal_ban WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`)
     .bind(userId)
     .all<OwnSubmissionRow>();
   return results;
@@ -465,9 +467,9 @@ export interface UnverifiedWorkshopD1 {
   created_at: string;
 }
 
-/** Unverified and not closed: what still waits for an admin. Without 0005 nothing can be closed. */
+/** Unverified, neither rejected nor closed: what still waits for an admin. Without 0005 nothing can be closed. */
 const waiting = async (env: Env, t = "") =>
-  `${t}source = 'user' AND ${t}verified = 0${(await hasColumn(env, "tambal_ban", "status")) ? ` AND ${t}status != 'closed'` : ""}`;
+  `${t}source = 'user' AND ${t}verified = 0${(await hasColumn(env, "tambal_ban", "status")) ? ` AND ${t}status = 'pending'` : ""}`;
 
 /** Admin queue — mirrors fetchUnverifiedSubmissions in supabase.ts (source='user' AND verified=0). */
 export async function fetchUnverifiedD1(env: Env): Promise<UnverifiedWorkshopD1[]> {

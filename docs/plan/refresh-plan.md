@@ -103,10 +103,11 @@ Release 0.5.0.
 
 ## M5 · Moderation and audit (L) · F6–F10
 
-- [ ] Migration: `audit_log`; every write path records before/after.
+- [x] Migration: `audit_log`; every admin write path records before/after.
 - [ ] Unified queue with filters and counts; review panel per kind; field-level apply in one D1 batch.
 - [ ] Status actions: publish, reject, close, unpublish, reopen; merge duplicates.
-- [ ] *Riwayat* page with revert. *Kualitas data* page.
+- [x] *Riwayat* page with revert.
+- [ ] *Kualitas data* page.
 - [ ] Contributor track record in the review panel.
 
 Done when: flow 5 passes the definition of done; every decision is visible in *Riwayat* and revertible.

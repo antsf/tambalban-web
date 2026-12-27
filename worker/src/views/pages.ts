@@ -549,7 +549,7 @@ export function profilPage(
 ): string {
   const name = user.full_name?.trim() || user.username?.trim() || "";
   const row = (w: OwnSubmissionRow) => {
-    const [tone, label] = w.verified ? [" is-live", "Sudah tayang"] : w.verified_at ? [" is-off", "Tidak tayang"] : ["", "Sedang ditinjau"];
+    const [tone, label] = w.verified ? [" is-live", "Sudah tayang"] : w.status === "rejected" ? [" is-off", "Ditolak"] : w.status === "closed" ? [" is-off", "Sudah tutup"] : w.verified_at ? [" is-off", "Tidak tayang"] : ["", "Sedang ditinjau"];
     const inside = `<span class="kiriman-name">${esc(w.name)}</span><span class="status${tone}">${label}</span>`;
     // Only a published workshop has a public page, so only its row is a link.
     return w.verified ? `<li><a href="/workshops/${esc(w.id)}" ${BOOST}>${inside}</a></li>` : `<li><div>${inside}</div></li>`;

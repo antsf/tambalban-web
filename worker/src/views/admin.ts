@@ -7,11 +7,14 @@ import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
 import { metersBetween } from "../lib/moderation";
 import { CHANGE_FIELDS, CHANGE_LABELS, CLOSED_STATES, LARGE_MOVE_M, REQUEST_TITLES, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
+import type { LogEntry } from "../lib/audit";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
+const REJECT_TEXT = "Kiriman tidak tayang dan keluar dari antrian. Datanya tetap tersimpan dan bisa ditayangkan lagi dari Data.";
+const CLOSE_TEXT = "Bengkel ini hilang dari peta, dan halamannya mengatakan sudah tutup. Datanya tetap tersimpan.";
 const UNPUBLISH_TEXT = "Bengkel ini hilang dari peta web dan aplikasi Android. Datanya tetap tersimpan dan bisa ditayangkan lagi.";
 /** Messages shown after a redirect, keyed by the `done` query value. */
-const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."]]);
+const DONE = new Map([["applied", "Usulan diterapkan."], ["rejected", "Usulan ditolak."], ["published", "Diterbitkan."], ["deleted", "Kiriman dihapus."], ["saved", "Perubahan disimpan."], ["closed", "Ditandai tutup."], ["reverted", "Nilai lama dikembalikan."]]);
 const flash = (done?: string) => (DONE.has(done ?? "") ? successToast(DONE.get(done!)!) : "");
 
 const blank = (value: string | null | undefined) => !value?.trim();
@@ -138,7 +141,7 @@ function reviewData(item: ReviewItem): string {
 const mapsLink = (at: { lat: number; lon: number }, label: string) =>
   `<a class="back-link" href="https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lon}" target="_blank" rel="noopener">${label} ↗</a>`;
 
-function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
+function reviewPanel(item: ReviewItem, nextId: string, now: Date, canReject = false): string {
   const close = item.near.filter((n) => n.meters <= DUPLICATE_METERS);
   const duplicate = close[0];
   const id = esc(item.id);
@@ -159,11 +162,17 @@ function reviewPanel(item: ReviewItem, nextId: string, now: Date): string {
         <button type="button" class="btn" data-variant="primary" hx-post="/api/admin/submissions/${id}/publish?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">Setujui &amp; tayangkan</button>
         <a class="btn" data-variant="outline" href="/admin/workshops/${id}/edit" ${BOOST}>Edit dulu</a>
       </div>
-      <button type="button" class="danger-link" data-dialog-open="delete-dialog" aria-haspopup="dialog">Hapus permanen</button>
+      ${canReject
+        ? `<button type="button" class="danger-link" data-dialog-open="reject-dialog" aria-haspopup="dialog">Tolak</button>`
+        : `<button type="button" class="danger-link" data-dialog-open="delete-dialog" aria-haspopup="dialog">Hapus permanen</button>`}
     </div>
-    ${confirmSheet("delete-dialog", `Hapus ${item.name}?`, DELETE_TEXT,
-      `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/submissions/${id}/remove?next=${esc(nextId)}" hx-target="#toast">Hapus permanen</button>`,
-      "Jangan hapus")}
+    ${canReject
+      ? confirmSheet("reject-dialog", `Tolak ${item.name}?`, REJECT_TEXT,
+        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/submissions/${id}/reject?next=${esc(nextId)}" hx-target="#toast">Tolak kiriman</button>`,
+        "Jangan tolak")
+      : confirmSheet("delete-dialog", `Hapus ${item.name}?`, DELETE_TEXT,
+        `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/submissions/${id}/remove?next=${esc(nextId)}" hx-target="#toast">Hapus permanen</button>`,
+        "Jangan hapus")}
   </section>`;
 }
 
@@ -236,7 +245,7 @@ function nextAfter(items: Array<{ id: string }>, index: number): string {
 
 export function adminQueuePage(
   items: ReviewItem[],
-  view: { id?: string; selecting?: boolean; done?: string; suggestions?: PendingChange[] | null } = {},
+  view: { id?: string; selecting?: boolean; done?: string; suggestions?: PendingChange[] | null; canReject?: boolean } = {},
   now = new Date(),
 ): string {
   let body: string;
@@ -261,7 +270,7 @@ export function adminQueuePage(
     const entry = entries[index]!;
     body = `${flash(view.done)}${gone}<div class="queue-layout" data-view="${found >= 0 ? "review" : "list"}">
       ${queueList(entries, now, { currentId: entry.id, failed })}
-      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now, entries.filter((one) => one.change?.kind === "closed" && one.change.workshop.id === entry.change.workshop.id).length) : reviewPanel(entry.item, nextAfter(entries, index), now)}
+      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now, entries.filter((one) => one.change?.kind === "closed" && one.change.workshop.id === entry.change.workshop.id).length) : reviewPanel(entry.item, nextAfter(entries, index), now, view.canReject)}
     </div>`;
     if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${entries.length}` };
   }
@@ -270,7 +279,7 @@ export function adminQueuePage(
 
 // ---------- edit ----------
 
-export function adminEditPage(item: ReviewItem, queue: ReviewItem[] = [], now = new Date()): string {
+export function adminEditPage(item: ReviewItem, queue: ReviewItem[] = [], now = new Date(), canClose = false): string {
   const index = queue.findIndex((q) => q.id === item.id);
   const queued = index >= 0;
   const id = esc(item.id);
@@ -312,7 +321,10 @@ export function adminEditPage(item: ReviewItem, queue: ReviewItem[] = [], now = 
       ${item.verified ? save("Simpan", 0, "primary") : save("Simpan &amp; tayangkan", 1, "primary") + save("Simpan saja", 0, "outline")}
       <a class="btn" data-variant="ghost" href="${home}" ${BOOST}>Batal</a>
     </div>
-  </form>`;
+  </form>${canClose && item.verified ? `<button type="button" class="danger-link" data-dialog-open="close-dialog" aria-haspopup="dialog">Tandai tutup</button>
+    ${confirmSheet("close-dialog", `Tandai ${item.name} tutup?`, CLOSE_TEXT,
+      `<button type="button" class="btn" data-variant="destructive" data-dialog-close hx-post="/api/admin/workshops/${esc(item.id)}/close" hx-target="#toast">Tandai tutup</button>`,
+      "Batal")}` : ""}`;
   const body = queued ? `<div class="queue-layout" data-view="review">${queueList(queue.map((row) => ({ id: row.id, created_at: row.created_at, item: row })), now, { currentId: item.id })}${form}</div>` : form;
   const back = { href: queued ? `/admin?id=${item.id}` : "/admin/data", title: "Edit", aside: queued ? `${index + 1} dari ${queue.length}` : "" };
   return layout({ title: `Edit ${item.name}`, active: queued ? "admin" : "data", admin: true, adminShell: { back }, maps: true, bodyClass: "flex min-h-screen flex-col" }, body);
@@ -391,4 +403,38 @@ export function adminAllDataPage(rows: Workshop[], query: AdminDataQuery, done?:
       ${button("Muat lebih banyak", { variant: "outline", action: "load-more", id: "load-more", className: "mt-4 full-width", hidden: !hasMore })}
     </div>`;
   return layout({ title: "Data admin", active: "data", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
+// ---------- history (F9) ----------
+
+const ACTIONS: Record<string, string> = {
+  publish: "Menayangkan", unpublish: "Membatalkan terbit", edit: "Mengubah", edit_publish: "Mengubah dan menayangkan",
+  apply_change: "Menerapkan usulan", reject: "Menolak", close: "Menandai tutup", delete: "Menghapus", revert: "Mengembalikan",
+};
+const COLUMNS: Record<string, string> = {
+  name: "Nama", lat: "Latitude", lon: "Longitude", address: "Alamat", city: "Kota", district: "Kecamatan", province: "Provinsi",
+  phone: "Telepon", whatsapp: "WhatsApp", website: "Website", instagram: "Instagram", opening_hours: "Jam buka", image_url: "Foto",
+  verified: "Tayang", status: "Status", ...Object.fromEntries(SERVICE_LABELS),
+};
+
+export function adminHistoryPage(entries: LogEntry[], done?: string, now = new Date()): string {
+  const shown = (key: string, value: unknown) => {
+    if (value === null || value === undefined || value === "") return "kosong";
+    if (key === "verified" || SERVICE_LABELS.some(([service]) => service === key)) return value ? "ya" : "tidak";
+    return String(value);
+  };
+  const item = (entry: LogEntry) => {
+    // Timestamps that only follow another change say nothing on their own.
+    const keys = entry.after ? Object.keys(entry.before).filter((key) => key in COLUMNS && entry.before[key] !== entry.after![key]) : [];
+    return `<li>
+      <p><strong>${ACTIONS[entry.action] ?? esc(entry.action)}</strong> · ${entry.after
+        ? `<a class="back-link" href="/admin/workshops/${esc(entry.entity_id)}/edit" ${BOOST}>${esc(entry.name)}</a>` : esc(entry.name)}</p>
+      <p>${esc(relativeTime(entry.created_at, now))} · ${esc(entry.actor_email ?? "Password bersama")}</p>
+      ${keys.length ? `<ul>${keys.map((key) => `<li>${COLUMNS[key]}: ${esc(shown(key, entry.before[key]))} → ${esc(shown(key, entry.after![key]))}</li>`).join("")}</ul>` : ""}
+      ${keys.length ? `<button type="button" class="link-button" hx-post="/api/admin/riwayat/${esc(entry.id)}/revert" hx-target="#toast" hx-disabled-elt="this" aria-label="Kembalikan: ${esc(entry.name)}">Kembalikan</button>` : ""}
+    </li>`;
+  };
+  const body = `${flash(done)}<div class="history"><h1>Riwayat</h1>
+    ${entries.length ? `<ul class="history-list">${entries.map(item).join("")}</ul>` : "<p>Belum ada perubahan tercatat.</p>"}</div>`;
+  return layout({ title: "Riwayat", active: "history", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }
