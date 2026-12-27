@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Data, *Riwayat* and *Kualitas data* work like the review queue: cards on the left, the chosen one with
+  its actions on the right (on phones, one screen each). Publish and unpublish on Data moved to that
+  panel. *Pengguna* and *Ulasan* use the same cards. The bar chart on *Kualitas data* is gone; the gaps
+  are chips that open the filtered Data page.
+
+### Changed
 - Data page: each filter shows how many workshops it lists; the double outline on the filter pills is
   gone, and on phones they are one row to swipe.
 - *Kualitas data*: the gaps are a bar chart, largest first; duplicate candidates are compared side by

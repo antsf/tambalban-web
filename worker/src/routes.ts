@@ -52,7 +52,7 @@ import {
 } from "./views/pages";
 import { serviceWorkerSource } from "./views/service-worker";
 import { BUILD_ID } from "./lib/version";
-import { adminQueuePage, adminHistoryPage, adminQualityPage, adminEditPage, adminAllDataPage, adminDataList, adminDataRowUpdate } from "./views/admin";
+import { adminQueuePage, adminHistoryPage, adminQualityPage, adminEditPage, adminAllDataPage, adminDataList } from "./views/admin";
 import { errorToast, successToast } from "./views/layout";
 import { resizeUploadImage } from "./lib/image";
 import { SITE_URL } from "./lib/site";
@@ -302,7 +302,7 @@ app.get("/admin", async (c) => {
 app.get("/admin/kualitas", async (c) => {
   if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   try {
-    return c.html(adminQualityPage(await quality.quality(c.env), c.req.query("done")));
+    return c.html(adminQualityPage(await quality.quality(c.env), c.req.query("done"), c.req.query("id")));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }
@@ -311,7 +311,7 @@ app.get("/admin/kualitas", async (c) => {
 app.get("/admin/riwayat", async (c) => {
   if (!(await requireAdmin(c))) return c.redirect("/admin/login");
   try {
-    return c.html(adminHistoryPage(await audit.history(c.env), c.req.query("done")));
+    return c.html(adminHistoryPage(await audit.history(c.env), c.req.query("done"), c.req.query("id")));
   } catch {
     return c.html(errorToast("Gagal memuat riwayat."), 500);
   }
@@ -339,7 +339,10 @@ app.get("/admin/data", async (c) => {
     const rows = await moderation.listAllWorkshops(c.env, q);
     // The counts are a help: the list opens without them.
     const counts = await quality.filterCounts(c.env).catch(() => undefined);
-    return c.html(adminAllDataPage(rows, q, c.req.query("done"), counts));
+    const id = moderation.parseId(c.req.query("id") ?? "");
+    const shown = id ?? rows[0]?.id;
+    const selected = shown ? await moderation.reviewItem(c.env, shown).catch(() => null) : null;
+    return c.html(adminAllDataPage(rows, { ...q, id: id ?? undefined }, c.req.query("done"), counts, selected));
   } catch {
     return c.html(errorToast("Gagal memuat data."), 500);
   }
@@ -860,7 +863,7 @@ app.get("/api/admin/workshops", async (c) => {
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
   try {
     const rows = await moderation.listAllWorkshops(c.env, parsed.data);
-    return c.html(adminDataList(rows));
+    return c.html(adminDataList(rows, parsed.data));
   } catch {
     return c.json({ error: "Gagal memuat" }, 502);
   }
@@ -870,6 +873,16 @@ app.get("/api/admin/workshops", async (c) => {
 function goTo(c: Context<{ Bindings: Env }>, path: string) {
   c.header("HX-Location", JSON.stringify({ path, target: "#page-shell", select: "#page-shell", swap: "outerHTML" }));
   return c.body(null);
+}
+
+/** Back to the Data page on the same row and filters; only the filters are taken from `kembali`. */
+function dataPath(kembali: string | undefined, id: string, done: "published" | "unpublished"): string {
+  const from = new URLSearchParams(kembali ?? "");
+  const to = new URLSearchParams();
+  for (const key of ["search", "filter", "source"]) if (from.get(key)) to.set(key, from.get(key)!);
+  to.set("id", id);
+  to.set("done", done);
+  return `/admin/data?${to}`;
 }
 
 /** `next` is the submission to open after a queue decision; anything but a UUID means the queue root. */
@@ -901,8 +914,7 @@ app.post("/api/admin/submissions/:id/publish", async (c) => {
     await moderation.publishWorkshop(c.env, actor, id);
     const next = c.req.query("next");
     if (next !== undefined) return goTo(c, queuePath(next, "published"));
-    const row = await d1.fetchAdminWorkshopD1(c.env, id);
-    return c.html(successToast("Diterbitkan.") + (row ? adminDataRowUpdate(d1.toWorkshop(row)) : ""));
+    return goTo(c, dataPath(c.req.query("kembali"), id, "published"));
   } catch {
     return c.html(errorToast("Gagal menerbitkan."), 502);
   }
@@ -1067,8 +1079,7 @@ app.post("/api/admin/workshops/:id/unpublish", async (c) => {
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   try {
     await moderation.unpublishWorkshop(c.env, actor, id);
-    const row = await d1.fetchAdminWorkshopD1(c.env, id);
-    return c.html(successToast("Terbit dibatalkan.") + (row ? adminDataRowUpdate(d1.toWorkshop(row)) : ""));
+    return goTo(c, dataPath(c.req.query("kembali"), id, "unpublished"));
   } catch {
     return c.html(errorToast("Gagal membatalkan terbit."), 502);
   }

@@ -1010,7 +1010,7 @@
     // Pagination belongs to the rendered dataset, not an unapplied edit.
     const params = new URLSearchParams(state.filters);
     const limit = Number(state.list.dataset.limit) || 100;
-    const next = (Number(state.list.dataset.offset) || 0) + state.list.querySelectorAll('tr[data-id]').length;
+    const next = (Number(state.list.dataset.offset) || 0) + state.list.querySelectorAll('li[data-id]').length;
     params.set('offset', String(next)); params.set('limit', String(limit));
     const controller = new AbortController(); state.controller = controller; state.busy = true; button.disabled = true; button.textContent = 'Memuat…';
     try {
@@ -1020,7 +1020,7 @@
       if (state !== pagination || state.controller !== controller || !state.list.isConnected) return;
       // Server returns authored/escaped fragments for subsequent pages.
       const fragment = document.createElement('template'); fragment.innerHTML = html;
-      const rows = fragment.content.querySelectorAll('tr[data-id]');
+      const rows = fragment.content.querySelectorAll('li[data-id]');
       if (rows.length) { state.list.insertAdjacentHTML('beforeend', html); window.htmx?.process(state.list); }
       state.exhausted = rows.length < limit; state.list.dataset.exhausted = String(state.exhausted);
       button.hidden = state.exhausted;
@@ -1173,7 +1173,7 @@
   document.addEventListener('htmx:afterSettle', event => {
     init();
     if (event.detail.target?.id === 'data-list') {
-      const count = byId('data-list')?.querySelectorAll('tr[data-id]').length || 0;
+      const count = byId('data-list')?.querySelectorAll('li[data-id]').length || 0;
       const old = byId('load-more');
       if (pagination) {
         pagination.exhausted = count < (Number(pagination.list.dataset.limit) || 100);
@@ -1183,8 +1183,6 @@
     }
     if (event.detail.target?.id === 'page-shell') byId('main')?.focus({ preventScroll: true });
   });
-  // Publish and unpublish replace a whole table row: put focus back on it.
-  document.addEventListener('htmx:oobAfterSwap', event => { event.target.closest?.('tr[data-id]')?.querySelector('.data-actions a, .data-actions button')?.focus(); });
   document.addEventListener('htmx:beforeHistorySave', () => {
     // The snapshot goes to localStorage: no distances measured from the visitor in it (spec 7).
     for (const post of document.querySelectorAll('.patok')) post.replaceChildren();

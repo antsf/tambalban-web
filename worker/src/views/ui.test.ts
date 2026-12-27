@@ -78,20 +78,23 @@ describe("admin screens", () => {
     expect(live).toContain(">Simpan</button>");
     expect(live).toContain('href="/admin/data"');
   });
-  it("lists what is missing and offers the right action per status and source", () => {
-    const rows = [
-      { ...submission, verified: true },
-      { ...second, verified: false },
-      { ...second, id: "33333333-3333-4333-8333-000000000009", source: "osm" },
-    ];
+  it("lists what is missing, each row opening beside the list with the filters kept", () => {
+    const rows = [{ ...submission, verified: true }, { ...second, verified: false }];
     const html = adminAllDataPage(rows, { filter: "tanpa-nomor" });
     expect(html).toContain('value="tanpa-nomor" checked');
-    expect(html).toContain("Bengkel ini hilang dari peta web dan aplikasi Android.");
-    expect(html).toContain(`/api/admin/workshops/${submission.id}/unpublish`);
-    expect(html).toContain(`href="/admin?id=${second.id}"`);
-    expect(html).toContain('aria-label="Tayangkan Ban &lt;Pak&gt; Slamet"');
-    expect(html).toContain(">Alamat, nomor, foto</td>");
+    expect(html).toContain(`href="/admin/data?filter=tanpa-nomor&amp;id=${second.id}"`);
+    expect(html).toContain("Kosong: alamat, nomor, foto");
+    expect(html).toContain('data-view="list"');
     expect(missingFields({ ...submission, address: " " })).toEqual(["alamat"]);
+  });
+  it("offers the right action per status and source in the panel", () => {
+    const panel = (item: typeof submission) => adminAllDataPage([item], { id: item.id }, undefined, undefined, item);
+    const live = panel({ ...submission, verified: true });
+    expect(live).toContain('data-view="review"');
+    expect(live).toContain(`/api/admin/workshops/${submission.id}/unpublish?kembali=`);
+    expect(live).toContain("Bengkel ini hilang dari peta web dan aplikasi Android.");
+    expect(panel({ ...second, verified: false })).toContain(`href="/admin?id=${second.id}"`);
+    expect(panel({ ...second, verified: false, source: "osm" })).toContain(`/api/admin/submissions/${second.id}/publish?kembali=`);
   });
   it("describes how long a submission has waited", () => {
     const ago = (ms: number) => relativeTime(new Date(NOW.getTime() - ms).toISOString(), NOW);

@@ -167,7 +167,7 @@ describe("admin gate (publish/remove state machine)", () => {
     );
     expect(res.status).toBe(200);
     expect(d1.publishWorkshopD1).toHaveBeenCalledWith(env, UUID);
-    expect((await res.text()).toLowerCase()).toContain("diterbitkan");
+    expect(res.headers.get("HX-Location")).toContain(`/admin/data?id=${UUID}&done=published`);
   });
 
   it("removes a submission with a valid admin session", async () => {
@@ -340,12 +340,10 @@ describe("admin review screens", () => {
     expect(location(await admin(`/api/admin/submissions/${UUID}/publish?next=https://evil.example`, {}))).toBe("/admin?done=published");
   });
 
-  it("unpublishes and sends back the updated row", async () => {
-    const res = await admin(`/api/admin/workshops/${UUID}/unpublish`, {});
+  it("unpublishes and goes back to the same row and filters, nothing else", async () => {
+    const res = await admin(`/api/admin/workshops/${UUID}/unpublish?kembali=${encodeURIComponent("filter=tanpa-foto&next=//evil")}`, {});
     expect(d1.unpublishWorkshopD1).toHaveBeenCalledWith(env, UUID);
-    const body = await res.text();
-    expect(body).toContain("Terbit dibatalkan.");
-    expect(body).toContain(`<template><tr role="row" id="wksp-${UUID}" data-id="${UUID}" hx-swap-oob="true">`);
+    expect(JSON.parse(res.headers.get("HX-Location")!).path).toBe(`/admin/data?filter=tanpa-foto&id=${UUID}&done=unpublished`);
   });
 
   it("filters the data page on the server", async () => {

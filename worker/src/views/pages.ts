@@ -639,47 +639,19 @@ function fmtDate(iso: string): string {
 }
 
 export function adminUsersPage(users: AdminUser[], total: number, query: { search?: string }): string {
-  const rows = users.length
-    ? users
-        .map(
-          (u) => `<tr class="border-b border-brand-divider last:border-0">
-    <td class="px-3 py-2 align-top">
-      <div class="font-medium text-brand-onSurface">${esc(u.email ?? "—")}</div>
-      <div class="font-plexmono text-xs text-brand-textSecondary">${esc(u.id)}</div>
-    </td>
-    <td class="px-3 py-2 align-top text-sm text-brand-onSurfaceVariant font-plexmono">${esc(u.phone ?? "—")}</td>
-    <td class="px-3 py-2 align-top text-sm text-brand-onSurfaceVariant font-plexmono">${fmtDate(u.created_at)}</td>
-    <td class="px-3 py-2 align-top text-sm text-brand-onSurfaceVariant font-plexmono">${u.last_sign_in_at ? fmtDate(u.last_sign_in_at) : "—"}</td>
-  </tr>`,
-        )
-        .join("")
-    : `<tr><td colspan="4" class="px-3 py-8 text-center text-sm text-brand-textSecondary">Tidak ada pengguna yang cocok.</td></tr>`;
-  const body = `
-    <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Pengguna (${total})</h1>
-        <a href="/admin/users" class="back-link">Muat ulang</a>
-      </div>
-      <form method="get" action="/admin/users" class="flex flex-wrap items-center gap-2">
-        <input name="search" type="search" value="${esc(query.search ?? "")}" placeholder="Cari email / telepon…" aria-label="Cari email atau telepon pengguna"
-          class="w-full rounded-lg border border-brand-borderStrong px-3 py-2 text-base md:text-sm sm:w-64" />
-        <button class="rounded-lg bg-brand-onSurface px-4 py-2 text-sm font-medium text-white hover:bg-brand-onSurfaceVariant">Cari</button>
+  const rows = users.map((u) => `<li><div class="queue-item"><span class="queue-text">
+      <span class="queue-name">${esc(u.email ?? "Tanpa email")}</span>
+      ${u.phone ? `<span>${esc(u.phone)}</span>` : ""}
+      <span class="queue-time">Daftar ${fmtDate(u.created_at)}${u.last_sign_in_at ? ` · masuk terakhir ${fmtDate(u.last_sign_in_at)}` : ""}</span>
+    </span></div></li>`).join("");
+  const body = `<section class="queue-list">
+      <header class="queue-head"><div><h1>Pengguna</h1><p>${total > users.length ? `${users.length} dari ${total}` : total} akun</p></div></header>
+      <form method="get" action="/admin/users" class="data-filters">
+        <input name="search" type="search" class="input data-search" value="${esc(query.search ?? "")}" placeholder="Cari email atau telepon" aria-label="Cari email atau telepon pengguna" />
+        <button class="btn" data-variant="outline">Cari</button>
       </form>
-      <div class="overflow-x-auto rounded-xl border border-brand-divider bg-white">
-        <table class="w-full text-left">
-          <thead>
-            <tr class="border-b border-brand-divider text-xs uppercase tracking-wide text-brand-textSecondary">
-              <th class="font-disp px-3 py-2">Email</th>
-              <th class="font-disp px-3 py-2">Telepon</th>
-              <th class="font-disp px-3 py-2">Dibuat</th>
-              <th class="font-disp px-3 py-2">Masuk terakhir</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-      ${total > users.length ? `<p class="text-xs text-brand-textSecondary">Menampilkan ${users.length} dari ${total} pengguna.</p>` : ""}
-    </div>`;
+      <ul class="queue-cards">${rows || `<li class="queue-empty">Tidak ada pengguna yang cocok.</li>`}</ul>
+    </section>`;
   return layout({ title: "Pengguna", active: "users", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }
 
@@ -691,46 +663,28 @@ export function adminReviewsPage(
   const ratingOptions = [1, 2, 3, 4, 5]
     .map(
       (r) =>
-        `<option value="${r}" ${query.rating === r ? "selected" : ""}>${r} bintang${r > 1 ? "s" : ""}</option>`,
+        `<option value="${r}" ${query.rating === r ? "selected" : ""}>${r} bintang</option>`,
     )
     .join("");
-  const rows = reviews.length
-    ? reviews
-        .map((rv) => {
-          const email = rv.user_id ? emails.get(rv.user_id) : undefined;
-          const stars = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
-          return `<li class="rounded-xl border border-brand-divider bg-white p-4">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-brand-ratingStar">${stars}</span>
-          <span class="font-plexmono text-xs text-brand-textSecondary">${fmtDate(rv.created_at)}</span>
-        </div>
-        ${rv.comment ? `<p class="mt-1 text-sm text-brand-onSurface">${esc(rv.comment)}</p>` : '<p class="mt-1 text-sm italic text-brand-textSecondary">Tanpa komentar</p>'}
-        <p class="mt-2 text-xs text-brand-textSecondary">
-          <span class="font-medium text-brand-onSurface">${esc(rv.tambal_ban?.name ?? "Bengkel dihapus")}</span>
-          · ${email ? esc(email) : rv.user_id ? "pengguna (email tak terdaftar)" : "pengguna dihapus"}
-        </p>
-      </div>
-    </div>
-  </li>`;
-        })
-        .join("")
-    : `<li class="rounded-xl border border-brand-divider bg-white p-8 text-center text-sm text-brand-textSecondary">Belum ada ulasan yang cocok.</li>`;
-  const body = `
-    <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 class="font-disp tracking-tight text-lg font-semibold text-brand-onSurface">Ulasan (${reviews.length} baris termuat)</h1>
-        <a href="/admin/reviews" class="back-link">Muat ulang</a>
-      </div>
-      <form method="get" action="/admin/reviews" class="flex flex-wrap items-center gap-2">
-        <select name="rating" aria-label="Filter rating" onchange="this.form.submit()"
-          class="rounded-lg border border-brand-borderStrong px-2 py-1.5 text-base md:text-sm">
+  const rows = reviews.map((rv) => {
+    const email = rv.user_id ? emails.get(rv.user_id) : undefined;
+    const stars = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
+    return `<li><div class="queue-item"><span class="queue-text">
+      <span class="queue-name">${esc(rv.tambal_ban?.name ?? "Bengkel dihapus")}</span>
+      <span class="review-stars" role="img" aria-label="${rv.rating} dari 5 bintang">${stars}</span>
+      <span>${rv.comment ? esc(rv.comment) : "Tanpa komentar"}</span>
+      <span class="queue-time">${fmtDate(rv.created_at)} · ${email ? esc(email) : rv.user_id ? "pengguna (email tak terdaftar)" : "pengguna dihapus"}</span>
+    </span></div></li>`;
+  }).join("");
+  const body = `<section class="queue-list">
+      <header class="queue-head"><div><h1>Ulasan</h1><p>${reviews.length} ulasan termuat</p></div></header>
+      <form method="get" action="/admin/reviews" class="data-filters">
+        <select name="rating" class="select" aria-label="Filter rating" onchange="this.form.submit()">
           <option value="">Semua rating</option>
           ${ratingOptions}
         </select>
       </form>
-      <ul class="space-y-3">${rows}</ul>
-    </div>`;
+      <ul class="queue-cards">${rows || `<li class="queue-empty">Belum ada ulasan yang cocok.</li>`}</ul>
+    </section>`;
   return layout({ title: "Ulasan", active: "reviews", admin: true, adminShell: {}, bodyClass: "flex min-h-screen flex-col" }, body);
 }
