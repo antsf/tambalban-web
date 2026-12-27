@@ -15,7 +15,7 @@ import { EDGE_CACHE, areaAt, nominatimHeaders, takeTurn } from "./lib/nominatim"
 import { securityHeaders } from "./lib/security";
 import {
   webSubmissionSchema,
-  changeSchema, locationChangeSchema,
+  changeSchema, locationChangeSchema, reportSchema,
   loginSchema,
   geocodeSchema,
   pointSchema,
@@ -30,7 +30,7 @@ import {
 import {
   homePage,
   workshopDetailPage,
-  changePage, pinChangePage,
+  changePage, pinChangePage, closedReportPage, duplicateReportPage,
   loginPage,
   registerPage,
   forgotPasswordPage,
@@ -139,6 +139,33 @@ app.get("/workshops/:id/usul/lokasi", async (c) => {
   }
 });
 
+/** The published workshops a "duplicate" report may point at, closest first. */
+async function twinsOf(env: Env, row: { id: string; lat: number; lon: number }) {
+  return (await d1.fetchNearbyPublishedD1(env, row.id))
+    .map((near) => ({ ...near, meters: moderation.metersBetween(row.lat, row.lon, near.lat, near.lon) }))
+    .filter((near) => near.id !== row.id && near.meters <= changes.TWIN_METERS)
+    .sort((a, b) => a.meters - b.meters);
+}
+
+app.get("/workshops/:id/usul/:report{tutup|ganda}", async (c) => {
+  const id = moderation.parseId(c.req.param("id") ?? "");
+  const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
+  const session = { email: user?.email ?? null, admin };
+  if (!id) return c.html(workshopDetailPage(null, session), 404);
+  const report = c.req.param("report");
+  if (!user) return c.redirect(`/login?next=/workshops/${id}/usul/${report}`);
+  try {
+    const row = await d1.fetchWorkshopByIdD1(c.env, id);
+    if (!row) return c.html(workshopDetailPage(null, session), 404);
+    const w = d1.toWorkshop(row);
+    if (report === "tutup") return c.html(closedReportPage(w, await changes.pendingReport(c.env, user.id, id, "closed"), session));
+    const [pending, twins] = await Promise.all([changes.pendingReport(c.env, user.id, id, "duplicate"), twinsOf(c.env, row)]);
+    return c.html(duplicateReportPage(w, twins, pending, session));
+  } catch {
+    return c.html(workshopDetailPage(null, session), 502);
+  }
+});
+
 app.get("/workshops/:id/usul", async (c) => {
   const id = moderation.parseId(c.req.param("id"));
   const [user, admin] = await Promise.all([getD1SessionUser(c), requireAdmin(c)]);
@@ -155,7 +182,7 @@ app.get("/workshops/:id/usul", async (c) => {
 });
 
 /** Sign-in can return to Profil or a suggestion form; any other value lands on the add form, so there is no open redirect. */
-const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul(\/lokasi)?)$/i;
+const NEXT_PATH = /^\/(profil|workshops\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/usul(\/(lokasi|tutup|ganda))?)$/i;
 const asNext = (next: unknown) => (typeof next === "string" && NEXT_PATH.test(next) ? next : undefined);
 const returnTo = (next: unknown) => asNext(next) ?? "/submit";
 
@@ -704,7 +731,8 @@ app.post("/api/submissions", async (c) => {
  * waits for an admin; a second request for the same workshop replaces the first.
  *
  * @body changeSchema - the add form's fields without the pin, plus note; or, with `kind: "location"`,
- *   locationChangeSchema - { lat, lon, note? }
+ *   locationChangeSchema - { lat, lon, note? }; or reportSchema - { kind: "closed", state, note? },
+ *   { kind: "duplicate", other_id, note? } (other_id published and within 200 m)
  * @returns 200 - HTML toast + HX-Redirect: /profil?usulan=1
  * @returns 400 - HTML error toast - invalid input, a photo this site did not store, or nothing changed
  * @returns 401 - HTML error toast - not signed in
@@ -719,15 +747,21 @@ app.post("/api/workshops/:id/changes", async (c) => {
   if (!user) return c.html(errorToast("Harus masuk dulu untuk mengusulkan perubahan."), 401);
   const id = moderation.parseId(c.req.param("id"));
   const body: unknown = await c.req.json().catch(() => null);
-  const pin = (body as { kind?: unknown } | null)?.kind === "location";
-  const parsed = pin ? locationChangeSchema.safeParse(body) : changeSchema.safeParse(body);
+  const kind = (body as { kind?: unknown } | null)?.kind;
+  const schema = kind === "location" ? locationChangeSchema : kind === "closed" || kind === "duplicate" ? reportSchema : changeSchema;
+  const parsed = schema.safeParse(body);
   if (!id || !parsed.success) return c.html(errorToast(parsed.error?.issues[0]?.message ?? "Permintaan tidak valid"), 400);
   const { note, ...form } = parsed.data;
   if ("image_url" in form && form.image_url && !changes.isOwnPhoto(form.image_url)) return c.html(errorToast("Unggah foto lewat form ini."), 400);
   try {
     const row = await d1.fetchWorkshopByIdD1(c.env, id);
     if (!row) return c.html(errorToast("Bengkel ini tidak ada di peta."), 404);
-    if ("lat" in form) {
+    if ("state" in form) {
+      await changes.saveReport(c.env, user.id, id, "closed", { state: form.state }, note ?? null);
+    } else if ("other_id" in form) {
+      if (!(await twinsOf(c.env, row)).some((twin) => twin.id === form.other_id)) return c.html(errorToast("Pilih bengkel di dekat sini."), 400);
+      await changes.saveReport(c.env, user.id, id, "duplicate", { other_id: form.other_id }, note ?? null);
+    } else if ("lat" in form) {
       if (moderation.metersBetween(row.lat, row.lon, form.lat, form.lon) < changes.MIN_MOVE_M) return c.html(errorToast("Pin belum digeser."), 400);
       await changes.saveLocation(c.env, user.id, id, { lat: form.lat, lon: form.lon }, note ?? null);
     } else {
@@ -928,8 +962,8 @@ app.post("/api/admin/changes/:id/apply", async (c) => {
   if (!id) return c.json({ error: "Invalid ID" }, 400);
   const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   try {
-    const result = await changes.applyChange(c.env, id, changes.CHANGE_FIELDS.filter((field) => body[`apply_${field}`]));
-    if (result === "nothing") return c.html(errorToast("Centang dulu yang mau diterapkan."), 400);
+    const result = await changes.applyChange(c.env, id, changes.CHANGE_FIELDS.filter((field) => body[`apply_${field}`]), typeof body.target === "string" ? body.target : undefined);
+    if (result === "nothing") return c.html(errorToast(body.target === undefined ? "Centang dulu yang mau diterapkan." : "Pilih dulu yang dibatalkan."), 400);
     if (result === "gone") return c.html(errorToast(DECIDED), 409);
     return goTo(c, queuePath(c.req.query("next") ?? "", "applied"));
   } catch {

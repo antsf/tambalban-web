@@ -5,7 +5,7 @@ export { storedPhoto };
 import { SERVICE_LABELS } from "./pages";
 import { DUPLICATE_METERS, type ReviewItem } from "../lib/moderation";
 import { metersBetween } from "../lib/moderation";
-import { CHANGE_FIELDS, CHANGE_LABELS, LARGE_MOVE_M, type ChangeField, type PendingChange } from "../lib/changes";
+import { CHANGE_FIELDS, CHANGE_LABELS, CLOSED_STATES, LARGE_MOVE_M, REQUEST_TITLES, type ChangeField, type PendingChange } from "../lib/changes";
 import type { Workshop } from "../lib/supabase";
 
 const DELETE_TEXT = "Kiriman dan datanya hilang permanen, dan tidak bisa dikembalikan. Pengirim tidak mendapat penjelasan.";
@@ -79,9 +79,9 @@ function changeRow({ id, change }: { id: string; change: PendingChange }, now: D
   const fields = CHANGE_FIELDS.filter((field) => field in change.changes).map((field) => CHANGE_LABELS[field]).join(", ");
   return `<li data-id="${esc(id)}"><a class="queue-item" href="/admin?id=${esc(id)}"${id === currentId ? ' aria-current="true"' : ""} ${BOOST}><span class="queue-text">
       <span class="queue-name">${esc(change.workshop.name)}</span>
-      <span>${change.to ? "Lokasi pin" : `Ubah: ${esc(fields)}`}</span>
+      <span>${change.to ? "Lokasi pin" : change.kind === "closed" ? "Dilaporkan tutup" : change.kind === "duplicate" ? "Dilaporkan ganda" : `Ubah: ${esc(fields)}`}</span>
       <span class="queue-time">Dikirim ${esc(relativeTime(change.created_at, now))}</span>
-      <span class="flags"><span class="flag">Usulan perubahan</span></span>
+      <span class="flags"><span class="flag">${change.kind === "closed" || change.kind === "duplicate" ? "Laporan" : "Usulan perubahan"}</span></span>
     </span></a></li>`;
 }
 
@@ -182,7 +182,24 @@ function changeValue(field: ChangeField, value: unknown, name: string): string {
 }
 
 /** A suggested change beside what is published: only the ticked fields are written (F7). */
-function changePanel(change: PendingChange, nextId: string, now: Date): string {
+/** What a closure or duplicate report asks the admin to look at. */
+function reportBody(change: PendingChange, closures: number): string {
+  const w = change.workshop;
+  if (change.kind === "closed") {
+    return `${closures > 1 ? `<div class="duplicate"><p><strong>${closures} laporan tutup</strong> untuk bengkel ini.</p></div>` : ""}
+    <p>Kata pengirim: <strong>${CLOSED_STATES[change.state ?? "unsure"]}</strong></p>`;
+  }
+  const other = change.other;
+  if (!other) return `<p>Entri yang disebut sama sudah dihapus. Tidak ada yang perlu digabung.</p>`;
+  const entry = (one: { id: string; name: string; address?: string | null; verified?: boolean }, checked: boolean) =>
+    `<li><label class="service-option"><input type="radio" class="radio" name="target" value="${esc(one.id)}"${checked ? " checked" : ""} /><span>${esc(one.name)}</span></label>
+      <p>${esc(one.address || "Alamat kosong")}${one.verified ? "" : " · tidak tayang"} · <a class="back-link" href="/admin/workshops/${esc(one.id)}/edit" target="_blank" rel="noopener">Buka ${esc(one.name)} ↗</a></p></li>`;
+  return `<div class="review-map" data-map="review" data-lat="${w.lat}" data-lon="${w.lon}" data-near-name="${esc(other.name)}" data-near-lat="${other.lat}" data-near-lon="${other.lon}" role="region" aria-label="Peta kedua entri"></div>
+    <p>Jarak kedua pin <strong>${Math.round(metersBetween(w.lat, w.lon, other.lat, other.lon))} m</strong>.</p>
+    <fieldset class="change-list"><legend>Yang dibatalkan terbit</legend><ul>${entry(w, true)}${entry(other, false)}</ul></fieldset>`;
+}
+
+function changePanel(change: PendingChange, nextId: string, now: Date, closures = 1): string {
   const w = change.workshop;
   const id = esc(change.id);
   const current = (field: ChangeField) => field === "services" ? SERVICE_LABELS.filter(([key]) => w[key]).map(([key]) => key) : w[field];
@@ -190,22 +207,24 @@ function changePanel(change: PendingChange, nextId: string, now: Date): string {
       <label class="service-option"><input type="checkbox" class="checkbox" name="apply_${field}" value="true" checked aria-describedby="diff-${field}" />${CHANGE_LABELS[field]}</label>
       <dl id="diff-${field}"><div><dt>Sekarang</dt><dd>${changeValue(field, current(field), w.name)}</dd></div><div><dt>Usulan</dt><dd>${changeValue(field, change.changes[field], w.name)}</dd></div></dl>
     </li>`).join("");
+  const report = change.kind === "closed" || change.kind === "duplicate";
+  const act = change.kind === "duplicate" && !change.other ? "" : report ? "Batalkan terbit" : change.to ? "Terapkan lokasi baru" : "Terapkan yang dicentang";
   const moved = change.to ? Math.round(metersBetween(w.lat, w.lon, change.to.lat, change.to.lon)) : 0;
   const what = change.to ? `${moved > LARGE_MOVE_M ? `<div class="duplicate"><p><strong>Geseran besar.</strong> Periksa apakah masih bengkel yang sama.</p></div>` : ""}
     <div class="review-map" data-map="compare" data-lat="${change.to.lat}" data-lon="${change.to.lon}" data-old-lat="${w.lat}" data-old-lon="${w.lon}" role="region" aria-label="Peta posisi lama dan usulan"></div>
     <p>Dipindah <strong>${moved} m</strong>. ${mapsLink(change.to, "Buka titik usulan di Google Maps")}</p>`
-    : "";
+    : report ? reportBody(change, closures) : "";
   return `<form class="review" aria-labelledby="review-title" hx-post="/api/admin/changes/${id}/apply?next=${esc(nextId)}" hx-ext="json-enc" hx-target="#toast" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
-    <header><h2 id="review-title">${esc(w.name)}</h2><p>${change.to ? "Usulan lokasi pin" : "Usulan perubahan"}. ${sentLine(change, now)}</p></header>
-    ${w.verified ? "" : `<div class="duplicate"><p><strong>Bengkel ini tidak tayang.</strong> Menerapkan usulan tidak menayangkannya.</p></div>`}
+    <header><h2 id="review-title">${esc(w.name)}</h2><p>${REQUEST_TITLES[change.kind]}. ${sentLine(change, now)}</p></header>
+    ${w.verified ? "" : `<div class="duplicate"><p><strong>Bengkel ini tidak tayang.</strong> Keputusan di sini tidak menayangkannya.</p></div>`}
     <p><a class="back-link" href="/workshops/${esc(w.id)}" target="_blank" rel="noopener">Lihat halaman bengkel ↗</a></p>
     ${change.note ? `<p class="change-note"><strong>Catatan pengirim:</strong> ${esc(change.note)}</p>` : ""}
     ${what || `<fieldset class="change-list"><legend>Centang yang mau diterapkan</legend><ul>${fields}</ul></fieldset>`}
     <div class="field"><label class="label" for="reason">Alasan kalau ditolak <span class="optional">(opsional, dibaca pengirim)</span></label>
       <textarea id="reason" name="reason" class="textarea" rows="2" maxlength="500"></textarea></div>
     <div class="review-foot"><div class="review-actions">
-      <button type="submit" class="btn" data-variant="primary">${change.to ? "Terapkan lokasi baru" : "Terapkan yang dicentang"}</button>
-      <button type="button" class="btn" data-variant="outline" hx-post="/api/admin/changes/${id}/reject?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">Tolak</button>
+      ${act ? `<button type="submit" class="btn" data-variant="primary">${act}</button>` : ""}
+      <button type="button" class="btn" data-variant="outline" hx-post="/api/admin/changes/${id}/reject?next=${esc(nextId)}" hx-target="#toast" hx-disabled-elt="this">${change.kind === "closed" ? "Tetap tayang" : change.kind === "duplicate" ? "Bukan ganda" : "Tolak"}</button>
     </div></div>
   </form>`;
 }
@@ -242,7 +261,7 @@ export function adminQueuePage(
     const entry = entries[index]!;
     body = `${flash(view.done)}${gone}<div class="queue-layout" data-view="${found >= 0 ? "review" : "list"}">
       ${queueList(entries, now, { currentId: entry.id, failed })}
-      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now) : reviewPanel(entry.item, nextAfter(entries, index), now)}
+      ${entry.change ? changePanel(entry.change, nextAfter(entries, index), now, entries.filter((one) => one.change?.kind === "closed" && one.change.workshop.id === entry.change.workshop.id).length) : reviewPanel(entry.item, nextAfter(entries, index), now)}
     </div>`;
     if (found >= 0) back = { href: "/admin", title: "Tinjau", aside: `${index + 1} dari ${entries.length}` };
   }

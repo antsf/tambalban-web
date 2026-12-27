@@ -86,6 +86,12 @@ export const locationChangeSchema = z
   .object({ lat: coordinate("Latitude harus berupa angka"), lon: coordinate("Longitude harus berupa angka"), note: optionalText(500) })
   .refine(insideIndonesia, outsideMessage);
 
+/** "Bengkel sudah tutup" and "Ini data ganda" (F5). */
+export const reportSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("closed"), state: z.enum(["closed", "moved", "unsure"], "Pilih keadaannya dulu."), note: optionalText(500) }),
+  z.object({ kind: z.literal("duplicate"), other_id: z.uuid("Pilih bengkel yang sama dulu."), note: optionalText(500) }),
+]);
+
 /** A pin to reverse geocode (the add form). */
 export const pointSchema = z.object({ lat: z.coerce.number(), lon: z.coerce.number() }).refine(insideIndonesia, outsideMessage);
 

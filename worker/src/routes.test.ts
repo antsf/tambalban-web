@@ -57,6 +57,8 @@ vi.mock("./lib/changes", async (original) => ({
   saveChange: vi.fn(),
   pendingChange: vi.fn(async () => null),
   saveLocation: vi.fn(),
+  saveReport: vi.fn(),
+  pendingReport: vi.fn(async () => null),
   pendingLocation: vi.fn(async () => null),
   pendingChanges: vi.fn(async () => []),
   applyChange: vi.fn(),
@@ -907,6 +909,9 @@ describe("suggesting a change (F5)", () => {
     vulcanizer: 0, balancing: 0, spooring: 0, roadside_service: 0, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z",
   };
   const asSent = { name: "Ban Ana", address: "Jalan Contoh 1", phone: "0812-3456-7890", opening_hours: "08.00-17.00", motorcycle_tyres: "true" };
+  const TWIN = "33333333-3333-4333-8333-000000000002";
+  const NEAR = { for_id: SHOP, id: TWIN, name: "Ban <Kembar>", lat: -6.2505, lon: 106.79 };
+  const FAR = { for_id: SHOP, id: "33333333-3333-4333-8333-000000000003", name: "Ban Jauh", lat: -6.253, lon: 106.79 };
   let address = 0;
   const send = (body: unknown, cookie = loggedInCookie(), from = `198.18.0.${++address}`) =>
     app.request(`/api/workshops/${SHOP}/changes`, { method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json", "CF-Connecting-IP": from }, body: JSON.stringify(body) }, env);
@@ -917,6 +922,8 @@ describe("suggesting a change (F5)", () => {
     vi.mocked(changes.pendingChange).mockReset().mockResolvedValue(null);
     vi.mocked(changes.saveLocation).mockReset().mockResolvedValue(REQUEST);
     vi.mocked(changes.pendingLocation).mockReset().mockResolvedValue(null);
+    vi.mocked(changes.saveReport).mockReset().mockResolvedValue(REQUEST);
+    vi.mocked(d1.fetchNearbyPublishedD1).mockReset().mockResolvedValue([NEAR, FAR]);
     vi.mocked(changes.applyChange).mockReset().mockResolvedValue("applied");
     vi.mocked(changes.rejectChange).mockReset().mockResolvedValue(true);
   });
@@ -1013,6 +1020,43 @@ describe("suggesting a change (F5)", () => {
     expect(changes.saveLocation).not.toHaveBeenCalled();
   });
 
+  const open = async (page: string, cookie = loggedInCookie()) => app.request(`/workshops/${SHOP}/usul/${page}`, { headers: { Cookie: cookie } }, env);
+
+  it("asks for sign-in before the report pages, and returns to them", async () => {
+    for (const page of ["tutup", "ganda"]) {
+      expect((await open(page, "")).headers.get("Location")).toBe(`/login?next=/workshops/${SHOP}/usul/${page}`);
+      const login = await (await app.request(`/login?next=/workshops/${SHOP}/usul/${page}`, {}, env)).text();
+      expect(login).toContain(`name="next" value="/workshops/${SHOP}/usul/${page}"`);
+    }
+  });
+
+  it("offers only workshops within 200 m as the other entry, and no button without one", async () => {
+    const page = await (await open("ganda")).text();
+    expect(page).toContain(`name="other_id" value="${TWIN}"`);
+    expect(page).toContain("Ban &lt;Kembar&gt;");
+    expect(page).not.toContain("Ban Jauh");
+    vi.mocked(d1.fetchNearbyPublishedD1).mockResolvedValue([FAR]);
+    const none = await (await open("ganda")).text();
+    expect(none).toContain("Tidak ada bengkel lain");
+    expect(none).not.toContain('type="submit"');
+  });
+
+  it("saves a closure report and a duplicate report under the session user", async () => {
+    expect((await send({ kind: "closed", state: "moved", note: " pindah ", user_id: "x" })).status).toBe(200);
+    expect(changes.saveReport).toHaveBeenLastCalledWith(env, FAKE_USER.id, SHOP, "closed", { state: "moved" }, "pindah");
+    expect((await send({ kind: "duplicate", other_id: TWIN })).status).toBe(200);
+    expect(changes.saveReport).toHaveBeenLastCalledWith(env, FAKE_USER.id, SHOP, "duplicate", { other_id: TWIN }, null);
+  });
+
+  it("refuses a report with no reason, or a twin that is not nearby", async () => {
+    for (const body of [{ kind: "closed" }, { kind: "closed", state: "maybe" }, { kind: "duplicate" }, { kind: "duplicate", other_id: FAR.id }, { kind: "duplicate", other_id: SHOP }]) {
+      expect((await send(body)).status).toBe(400);
+    }
+    expect((await send({ kind: "closed", state: "closed" }, "")).status).toBe(401);
+    expect(changes.saveReport).not.toHaveBeenCalled();
+    expect(changes.saveChange).not.toHaveBeenCalled();
+  });
+
   const decide = async (action: "apply" | "reject", body: unknown, cookie?: string) =>
     app.request(`/api/admin/changes/${REQUEST}/${action}?next=${SHOP}`, {
       method: "POST", headers: { Cookie: cookie ?? (await adminCookie()), "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -1027,7 +1071,7 @@ describe("suggesting a change (F5)", () => {
 
   it("applies the ticked fields and opens the next item", async () => {
     const res = await decide("apply", { apply_phone: "true", apply_services: "true", apply_role: "true", reason: "" });
-    expect(changes.applyChange).toHaveBeenCalledWith(env, REQUEST, ["phone", "services"]);
+    expect(changes.applyChange).toHaveBeenCalledWith(env, REQUEST, ["phone", "services"], undefined);
     expect(res.headers.get("HX-Location")).toContain(`/admin?id=${SHOP}&done=applied`);
   });
 

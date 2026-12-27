@@ -388,6 +388,17 @@ if (contributor && adminSession) {
   const movedApplied = await post(`/api/admin/changes/${pinRequest}/apply`, "{}", { cookie: adminSession });
   check("the admin applies the new pin", movedApplied.status === 200, `status=${movedApplied.status}`);
   check("the public page is at the new point", (await get(`/workshops/${waiting}`)).text.includes(`data-lat="${Number(lat)}"`));
+
+  const detail = (await get(`/workshops/${waiting}`)).text;
+  check("its page offers both reports", detail.includes(`/usul/tutup"`) && detail.includes(`/usul/ganda"`));
+  check("the duplicate page loads", (await get(`/workshops/${waiting}/usul/ganda`, { cookie: contributor })).status === 200);
+  const reported = await post(`/api/workshops/${waiting}/changes`, JSON.stringify({ kind: "closed", state: "closed" }), { cookie: contributor });
+  check("a closure report is accepted", reported.status === 200, `status=${reported.status}`);
+  check("the workshop stays public until reviewed", (await get(`/workshops/${waiting}`)).status === 200);
+  const report = item((await get("/admin", { cookie: adminSession })).text, "Dilaporkan tutup");
+  const unpublished = await post(`/api/admin/changes/${report}/apply`, "{}", { cookie: adminSession });
+  check("the admin takes it off the map", unpublished.status === 200, `status=${unpublished.status}`);
+  check("its public page no longer shows it", !(await get(`/workshops/${waiting}`)).text.includes(name));
 } else {
   check("suggest a change — skipped (no sessions)", false, "missing contributor or admin session");
 }

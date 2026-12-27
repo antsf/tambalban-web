@@ -1444,6 +1444,25 @@ describe("suggested changes in the views (F5)", () => {
     expect(profilPage({ email: "a@x.test", full_name: null, username: null }, false, [], false, [{ id: "1", kind: "location", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-01-01" }])).toContain("Usulan lokasi pin");
   });
 
+  it("shows a closure report and a duplicate report, each with its own two answers", () => {
+    const report = (over: object) => ({ ...change, changes: {}, ...over });
+    const closed = adminQueuePage([], { suggestions: [report({ kind: "closed", state: "moved" }), report({ id: "2", kind: "closed", state: "closed" })] }, NOW);
+    expect(closed).toContain("<span>Dilaporkan tutup</span>");
+    expect(closed).toContain("Sudah pindah");
+    expect(closed).toContain("2 laporan tutup");
+    expect(closed).toMatch(/type="submit"[^>]*>Batalkan terbit<\/button>/);
+    expect(closed).toContain(">Tetap tayang</button>");
+    const other = { id: "w-2", name: "Ban <Dua>", address: "Jalan Dua", lat: change.workshop.lat + 0.0005, lon: change.workshop.lon, verified: true };
+    const twin = adminQueuePage([], { suggestions: [report({ kind: "duplicate", other })] }, NOW);
+    expect(twin).toContain(`name="target" value="${change.workshop.id}" checked`);
+    expect(twin).toContain('name="target" value="w-2"');
+    expect(twin).toContain("Ban &lt;Dua&gt;");
+    expect(twin).toContain("56 m");
+    expect(twin).toContain(">Bukan ganda</button>");
+    expect(twin.match(/data-variant="primary"/g)).toHaveLength(1);
+    expect(adminQueuePage([], { suggestions: [report({ kind: "duplicate" })] }, NOW)).toContain("sudah dihapus");
+  });
+
   it("lists a contributor's requests with the decision, newest first among their submissions", () => {
     const user = { email: "a@x.test", full_name: null, username: null };
     const own = (over: object) => ({ id: "1", kind: "update", workshop_id: "w-1", name: "Ban Ana", verified: 1, status: "pending", decision_note: null, created_at: "2026-03-01T00:00:00.000Z", ...over });

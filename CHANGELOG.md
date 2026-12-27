@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- *Sudah tutup?* and *Data ganda?* on a workshop page: report, after sign-in, that a workshop closed or
+  moved, or that it is the same as another within 200 m. Nothing changes until an admin takes one off the
+  map (*Batalkan terbit*, data kept) or keeps it. No migration needed.
 - *Lokasi pin salah?* on a workshop page: drag the pin (or type the coordinates) after sign-in and see
   how far it moved. Admins compare the old and new spot on a map, with a warning above 200 m, and apply
   or reject. Applying also looks up city, district and province again. No migration needed.

@@ -25,6 +25,15 @@ export type ChangeSet = Partial<{
 }>;
 
 export type Point = { lat: number; lon: number };
+export type Kind = "update" | "location" | "closed" | "duplicate";
+export const CLOSED_STATES = { closed: "Tutup permanen", moved: "Sudah pindah", unsure: "Tidak yakin" } as const;
+export type ClosedState = keyof typeof CLOSED_STATES;
+export type Report = { state: ClosedState } | { other_id: string };
+export const REQUEST_TITLES: Record<Kind, string> = {
+  update: "Usulan perubahan", location: "Usulan lokasi pin", closed: "Laporan bengkel tutup", duplicate: "Laporan data ganda",
+};
+/** How far the other entry of a "duplicate" report may be (flows 4). */
+export const TWIN_METERS = 200;
 /** Below this a "moved" pin is the same spot, above LARGE_MOVE_M the admin is told to look twice. */
 export const MIN_MOVE_M = 5;
 export const LARGE_MOVE_M = 200;
@@ -58,7 +67,7 @@ export function proposedChanges(current: d1.WorkshopRowD1, form: ChangeForm): Ch
  * A second request of one kind from the same person for the same workshop replaces the first (flows 4).
  * It gets a new id, so an admin still reading the first cannot approve values they never saw.
  */
-async function saveRequest(env: Env, kind: "update" | "location", userId: string, workshopId: string, payload: object, note: string | null): Promise<string> {
+async function saveRequest(env: Env, kind: Kind, userId: string, workshopId: string, payload: object, note: string | null): Promise<string> {
   const id = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = ? AND status = 'pending'").bind(userId, workshopId, kind),
@@ -72,8 +81,11 @@ export const saveChange = (env: Env, userId: string, workshopId: string, changes
 export const saveLocation = (env: Env, userId: string, workshopId: string, point: Point, note: string | null) =>
   saveRequest(env, "location", userId, workshopId, point, note);
 
+export const saveReport = (env: Env, userId: string, workshopId: string, kind: "closed" | "duplicate", report: Report, note: string | null) =>
+  saveRequest(env, kind, userId, workshopId, report, note);
+
 /** The sender's open request, so the form can show it instead of dropping it on the next send. */
-async function openRequest<T>(env: Env, kind: "update" | "location", userId: string, workshopId: string): Promise<{ payload: T; note: string | null } | null> {
+async function openRequest<T>(env: Env, kind: Kind, userId: string, workshopId: string): Promise<{ payload: T; note: string | null } | null> {
   const row = await env.DB.prepare("SELECT payload, note FROM change_requests WHERE user_id = ? AND workshop_id = ? AND kind = ? AND status = 'pending'")
     .bind(userId, workshopId, kind)
     .first<{ payload: string; note: string | null }>();
@@ -88,17 +100,33 @@ export async function pendingLocation(env: Env, userId: string, workshopId: stri
   return open && { point: open.payload, note: open.note };
 }
 
+export async function pendingReport(env: Env, userId: string, workshopId: string, kind: "closed" | "duplicate") {
+  const open = await openRequest<{ state?: ClosedState; other_id?: string }>(env, kind, userId, workshopId);
+  return open && { ...open.payload, note: open.note };
+}
+
 /** The review queue's share, oldest first, each beside the workshop as it is now. */
 export async function pendingChanges(env: Env): Promise<PendingChange[]> {
   const { results } = await env.DB.prepare(
-    `SELECT c.id AS change_id, c.kind, c.payload, c.note, c.created_at AS sent_at, u.email AS sender_email, t.*
+    `SELECT c.id AS change_id, c.kind, c.payload, c.note, c.created_at AS sent_at, u.email AS sender_email,
+       o.id AS other_id, o.name AS other_name, o.address AS other_address, o.lat AS other_lat, o.lon AS other_lon, o.verified AS other_verified, t.*
      FROM change_requests c JOIN tambal_ban t ON t.id = c.workshop_id LEFT JOIN users u ON u.id = c.user_id
-     WHERE c.status = 'pending' AND c.kind IN ('update', 'location') ORDER BY c.created_at, c.rowid`,
-  ).all<d1.WorkshopRowD1 & { change_id: string; kind: "update" | "location"; payload: string; note: string | null; sent_at: string; sender_email: string | null }>();
-  return results.map(({ change_id, kind, payload, note, sent_at, sender_email, ...row }) => ({
-    id: change_id, kind, sender_email, note, created_at: sent_at, workshop: d1.toWorkshop(row),
-    ...(kind === "location" ? { changes: {}, to: JSON.parse(payload) as Point } : { changes: JSON.parse(payload) as ChangeSet }),
-  }));
+       LEFT JOIN tambal_ban o ON o.id = json_extract(c.payload, '$.other_id')
+     WHERE c.status = 'pending' ORDER BY c.created_at, c.rowid`,
+  ).all<d1.WorkshopRowD1 & {
+    change_id: string; kind: Kind; payload: string; note: string | null; sent_at: string; sender_email: string | null;
+    other_id: string | null; other_name: string; other_address: string | null; other_lat: number; other_lon: number; other_verified: number;
+  }>();
+  return results.map(({ change_id, kind, payload, note, sent_at, sender_email, other_id, other_name, other_address, other_lat, other_lon, other_verified, ...row }) => {
+    const sent = JSON.parse(payload);
+    return {
+      id: change_id, kind, sender_email, note, created_at: sent_at, workshop: d1.toWorkshop(row),
+      changes: kind === "update" ? (sent as ChangeSet) : {},
+      ...(kind === "location" ? { to: sent as Point } : {}),
+      ...(kind === "closed" ? { state: sent.state as ClosedState } : {}),
+      ...(other_id ? { other: { id: other_id, name: other_name, address: other_address, lat: other_lat, lon: other_lon, verified: !!other_verified } } : {}),
+    };
+  });
 }
 
 /**
@@ -132,15 +160,22 @@ async function write(env: Env, id: string, workshopId: string, values: Record<st
 }
 
 /**
- * Writes the ticked fields (a pin request has one thing to apply, so no ticks).
+ * Writes the ticked fields. A pin request and the two reports have one thing to apply, so no ticks;
+ * applying a report unpublishes: the workshop itself, or for a duplicate the `target` the admin picked.
  * "gone" when the request was already decided or replaced; "nothing" when no proposed field was ticked.
  */
-export async function applyChange(env: Env, id: string, fields: string[]): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
+export async function applyChange(env: Env, id: string, fields: string[], target?: string): Promise<"applied" | "partially_applied" | "nothing" | "gone"> {
   const request = await env.DB.prepare("SELECT workshop_id, kind, payload FROM change_requests WHERE id = ? AND status = 'pending'")
     .bind(id)
     .first<{ workshop_id: string; kind: string; payload: string }>();
   if (!request) return "gone";
   if (request.kind === "location") return applyLocation(env, id, request.workshop_id, JSON.parse(request.payload) as Point);
+  if (request.kind === "closed" || request.kind === "duplicate") {
+    const twin = (JSON.parse(request.payload) as { other_id?: string }).other_id;
+    const off = request.kind === "closed" ? request.workshop_id : [request.workshop_id, twin].find((one) => one === target);
+    if (!off) return "nothing";
+    return (await write(env, id, off, { verified: 0 }, "applied")) ? "applied" : "gone";
+  }
   const changes = JSON.parse(request.payload) as ChangeSet;
   const chosen = CHANGE_FIELDS.filter((field) => field in changes && fields.includes(field));
   if (!chosen.length) return "nothing";
@@ -173,9 +208,11 @@ export async function ownChanges(env: Env, userId: string): Promise<OwnChange[]>
 }
 
 export interface PendingChange {
-  id: string; kind: "update" | "location"; sender_email: string | null; note: string | null; created_at: string; workshop: Workshop;
-  /** Empty for a pin request, which has `to`. */
-  changes: ChangeSet; to?: Point;
+  id: string; kind: Kind; sender_email: string | null; note: string | null; created_at: string; workshop: Workshop;
+  /** Empty unless `kind` is "update". */
+  changes: ChangeSet; to?: Point; state?: ClosedState;
+  /** The other entry of a duplicate report; missing when it was deleted since. */
+  other?: { id: string; name: string; address: string | null; lat: number; lon: number; verified: boolean };
 }
 export interface OwnChange {
   id: string; kind: string; workshop_id: string; name: string; verified: number; status: string; decision_note: string | null; created_at: string;

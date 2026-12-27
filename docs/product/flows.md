@@ -96,7 +96,7 @@ logging out clears it.
 
 ## 4. Suggest a change (F5)
 
-**Built today (*Lengkapi atau perbarui data* and *Lokasi pin salah*).** The workshop page offers **Bantu lengkapi** (or
+**Built today (all four kinds).** The workshop page offers **Bantu lengkapi** (or
 **Usulkan perubahan** when nothing is missing), and **Tambah foto** when there is no photo. Both open
 `/workshops/:id/usul` after sign-in: name, address, phone with *Nomor ini juga WhatsApp*, hours,
 services, a new photo and a note, prefilled with what is published, or with the sender's open request.
@@ -106,8 +106,12 @@ perubahan* as *Sedang ditinjau*, *Diterapkan*, *Diterapkan sebagian* or *Ditolak
 the published spot stays marked *Lama*, the pin is dragged or the map tapped (latitude and longitude can
 be typed), *Dipindah N m* follows, with an optional note and no photo. A move under 5 m is refused. There
 is no *Pakai lokasi saya*: a device position is never stored exactly (spec 7). *Kiriman saya* shows
-*Usulan lokasi pin*. The kind is picked by which link is used; a chooser arrives with the other two kinds,
-which are not built yet.
+*Usulan lokasi pin*. The kind is picked by which link is used; there is no chooser screen.
+
+*Sudah tutup?* opens `/workshops/:id/usul/tutup` (*Tutup permanen*, *Sudah pindah* or *Tidak yakin*);
+*Data ganda?* opens `/workshops/:id/usul/ganda`, which lists the published workshops within 200 m and has
+no button when there are none. Both take an optional note, no photo. *Kiriman saya* shows *Laporan
+bengkel tutup* or *Laporan data ganda*.
 
 1. From a workshop detail page: **Usulkan perubahan** or a *bantu lengkapi* link. Login required.
 2. Choose the kind:
@@ -122,13 +126,17 @@ Rule: one open request per user per workshop per kind. A second one replaces the
 
 ## 5. Moderate (F6–F9)
 
-**Built today (new workshops, data updates and pin moves).** `/admin` lists waiting user submissions and change
+**Built today (new workshops and all four change kinds).** `/admin` lists waiting user submissions and change
 requests together, oldest first, beside a review panel (narrow screens: list, then review). A change
 request shows each field as *Sekarang* and *Usulan* with a tick: **Terapkan yang dicentang** writes the
 ticked ones and keeps the old values in `audit_log`; **Tolak** takes an optional reason for the sender.
 A pin request has no ticks: a map shows *Lama* (orange) and *Usulan*, the distance, and a warning above
 200 m. **Terapkan lokasi baru** moves the pin and looks up city, district and province for the new spot
 (left as they were when the lookup fails or names nothing); the street address is not touched.
+A closure report shows what the sender said (and how many closure reports wait for that workshop);
+a duplicate report shows both entries on a map and asks which one to take off. **Batalkan terbit**
+unpublishes it (data kept, logged; *Tayangkan* in `/admin/data` puts it back), **Tetap tayang** or
+**Bukan ganda** rejects the report. There is no `closed` status or merge yet.
 *Pilih beberapa* lists new workshops only. For a new workshop The panel warns about a published workshop within
 100 m and shows the photo, a map with that workshop, and every field. Actions: *Setujui & tayangkan*,
 *Edit dulu* (all fields, pin, services, remove the photo; then *Simpan & tayangkan* or *Simpan saja*)

@@ -576,6 +576,9 @@ the form at `/workshops/:id/usul`; the public data does not change until an admi
 
 With `"kind": "location"` it reports a wrong pin instead (form at `/workshops/:id/usul/lokasi`): body
 `{ kind, lat, lon, note? }`, inside Indonesia and at least 5 m from the published point, or 400.
+With `"kind": "closed"` (`{ kind, state: "closed"|"moved"|"unsure", note? }`, form at `…/usul/tutup`) or
+`"kind": "duplicate"` (`{ kind, other_id, note? }`, `other_id` published and within 200 m, form at
+`…/usul/ganda`) it files a report.
 
 **Rate limit:** 5 requests / 60 seconds / IP.
 
@@ -606,7 +609,9 @@ With `"kind": "location"` it reports a wrong pin instead (form at `/workshops/:i
 Admin-only. Writes the ticked fields of a change request to the workshop. In one batch it updates
 `tambal_ban`, records the old values in `audit_log`, and marks the request `applied`, or
 `partially_applied` when something was left unticked. A location request takes no `apply_` fields: it
-writes `lat` and `lon`, plus `city`, `district` and `province` when Nominatim names them.
+writes `lat` and `lon`, plus `city`, `district` and `province` when Nominatim names them. A report
+unpublishes (`verified = 0`): the workshop itself for `closed`; for `duplicate` the one named in `target`
+(the reported workshop or `other_id`, else 400).
 
 **Request Body:** JSON with `apply_<field>` for each ticked field: `name`, `address`, `phone`,
 `whatsapp`, `opening_hours`, `services`, `image_url`.
@@ -636,6 +641,6 @@ Admin-only. Closes a change request and leaves the workshop as it was. Body: an 
 3 decimals; lists nothing without one of them; 50 rows), `/daftar/hasil` (the rows alone, not cached,
 for the page script), `/profil` (signed in, otherwise
 `/login?next=/profil`), `/workshops/:id/usul` (the suggestion form, signed in, otherwise
-`/login?next=/workshops/:id/usul`; 404 unless the workshop is published), `/workshops/:id/usul/lokasi` (the same rules), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
+`/login?next=/workshops/:id/usul`; 404 unless the workshop is published), `/workshops/:id/usul/lokasi`, `…/tutup` and `…/ganda` (the same rules), `/login`, `/register`, `/submit` (`?name=` prefills the name), `/offline`, `/admin/login`, `/admin`, `/admin/data`,
 `/admin/workshops/:id/edit`, `/admin/users`, `/admin/reviews`, `/workshops/:id`, `/sitemap.xml` — server-rendered HTML consumed by a browser,
 reading and writing through the API routes documented above. `/sw.js` is the service worker.
