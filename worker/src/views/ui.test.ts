@@ -224,10 +224,14 @@ describe("shared Basecoat rendering", () => {
     expect(html).toContain('name="hp_company"');
     expect(html).toContain('hx-disabled-elt="find button[type=submit]"'); // not the "Ubah" button
   });
-  it("renders the actual pagination limit and starting offset for the client", () => {
-    const html = adminAllDataPage([], { limit: 20, offset: 40 });
-    expect(html).toContain('name="limit" value="20"');
-    expect(html).toContain('data-offset="40" data-limit="20"');
+  it("pages the Data list twenty at a time, keeping the filters on both links", () => {
+    const rows = Array.from({ length: 21 }, (_, n) => ({ ...submission, id: `row-${n}` }));
+    const html = adminAllDataPage(rows, { filter: "tanpa-nomor", offset: 20 });
+    expect(html.match(/<li data-id=/g)).toHaveLength(20);
+    expect(html).toContain('href="/admin/data?filter=tanpa-nomor"');
+    expect(html).toContain('href="/admin/data?filter=tanpa-nomor&amp;offset=40"');
+    expect(html).toContain("Halaman 2");
+    expect(adminAllDataPage(rows.slice(0, 3), {})).not.toContain("Halaman 1");
   });
   it("synchronizes admin filter controls to one replacement request owner", () => {
     expect(adminAllDataPage([], {})).toContain('hx-sync="closest form:replace"');
@@ -331,31 +335,6 @@ describe("swap/history/Leaflet lifecycle", () => {
     h.state.requests[0].resolve({ ok: true, json: async () => ({ url: '/images/workshops/qa.webp' }) });
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(image.value).toBe('/images/workshops/qa.webp');
-    h.window.TambalBanUI.dispose();
-  });
-  function paginationHarness() {
-    const h = clientHarness();
-    const list = h.node('data-list'); list.dataset.limit = '20';
-    list.querySelectorAll = () => Array.from({ length: 20 }, () => h.node('row')) as never[];
-    const button = { ...h.node('load-more'), disabled: false, dataset: { action: 'load-more' } };
-    const form = { values: { search: 'initial', filter: '', source: '', limit: '20' }, closest() { return this; } };
-    h.nodes.set('data-list', list); h.nodes.set('load-more', button);
-    h.forms.set('form[hx-target="#data-list"]', form); h.window.TambalBanUI.init();
-    const click = () => h.event('click', { elt: { closest(selector: string) { return selector === '[data-action]' ? button : null; } } });
-    return { h, form, click };
-  }
-  it("keeps pagination on the query that produced the displayed list", () => {
-    const { h, form, click } = paginationHarness();
-    form.values.search = 'unsubmitted'; click();
-    expect(h.state.requests).toHaveLength(1);
-    expect(h.state.requests[0].url).toContain('search=initial');
-    expect(h.state.requests[0].url).not.toContain('unsubmitted');
-    h.window.TambalBanUI.dispose();
-  });
-  it("does not paginate while a replacement filter request is pending", () => {
-    const { h, form, click } = paginationHarness();
-    h.event('htmx:beforeRequest', { elt: form, xhr: {} }); click();
-    expect(h.state.requests).toHaveLength(0);
     h.window.TambalBanUI.dispose();
   });
   it("does not normalize or rewrite manual coordinates while typing", () => {

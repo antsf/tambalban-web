@@ -134,6 +134,7 @@ export function layout(opts: LayoutOptions, body: string): string {
   <div id="page-shell" hx-history-elt>
   ${opts.adminShell ? adminHeader() : header}
   <div id="toast" role="status" aria-live="polite" class="toast-region"></div>
+  ${opts.adminShell ? '<button type="button" id="to-top" class="btn to-top" data-variant="outline" data-action="to-top" hidden>↑ Ke atas</button>' : ""}
   ${main}
   ${footer}
   ${hasTabs ? bottomNav(active) : ""}

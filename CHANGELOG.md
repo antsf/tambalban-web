@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Admin: choosing a row or saving a decision no longer jumps the page on wide screens; "done" and
+  error messages are a toast (success leaves after 4 seconds, errors until closed).
+
+### Added
+- Admin Data is paged, 20 rows a page, instead of *Muat lebih banyak*. A *Ke atas* button appears on
+  long admin pages, and the review panel stays in view while the list scrolls.
+
 ### Changed
 - Data, *Riwayat* and *Kualitas data* work like the review queue: cards on the left, the chosen one with
   its actions on the right (on phones, one screen each). Publish and unpublish on Data moved to that

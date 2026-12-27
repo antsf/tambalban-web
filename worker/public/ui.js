@@ -4,7 +4,6 @@
   if (window.TambalBanUI) { window.TambalBanUI.init(); return; }
   const maps = new Map();
   let leafletPromise;
-  let pagination = null;
   let bulkController = null;
   // The visitor's own position and what /daftar measures from: this page's memory only, never storage.
   let here = null;
@@ -94,14 +93,30 @@
   }
   function toast(message, error = false) {
     const target = byId('toast');
-    if (target) target.innerHTML = `<div class="alert notice-${error ? 'error' : 'success'}" role="${error ? 'alert' : 'status'}"><p>${escape(message)}</p></div>`;
+    if (!target) return;
+    target.innerHTML = `<div class="alert notice-${error ? 'error' : 'success'}" role="${error ? 'alert' : 'status'}"><p>${escape(message)}</p></div>`;
+    settleToast();
+  }
+  // A success leaves by itself; a failure stays until it is closed, it says what to do instead.
+  function settleToast() {
+    const shown = byId('toast')?.firstElementChild;
+    if (!shown || shown.dataset?.settled) return;
+    if (shown.dataset) shown.dataset.settled = 'yes';
+    if (String(shown.className).includes('notice-success')) setTimeout(() => shown.remove(), 4000);
+    else shown.insertAdjacentHTML?.('beforeend', '<button type="button" class="toast-close" data-action="toast-close" aria-label="Tutup pesan">×</button>');
+  }
+  // The server's "done" message arrives in the page: move it to the toast and drop it from the address,
+  // so a reload does not say it again.
+  function liftFlash() {
+    const flash = document.querySelector('[data-flash]');
+    if (!flash) return;
+    byId('toast').innerHTML = flash.innerHTML; flash.remove(); settleToast();
+    const url = new URL(window.location.href); url.searchParams.delete('done');
+    window.history.replaceState(window.history.state, '', url);
   }
   // The confirmation leaves by itself; the failure stays, it says what to do instead.
   function copyAddress(address) {
-    navigator.clipboard.writeText(address).then(() => {
-      toast('Alamat disalin.');
-      const shown = byId('toast')?.firstElementChild; setTimeout(() => shown?.remove(), 4000);
-    }, () => toast('Alamat tidak bisa disalin. Pilih teksnya, lalu salin.', true));
+    navigator.clipboard.writeText(address).then(() => toast('Alamat disalin.'), () => toast('Alamat tidak bisa disalin. Pilih teksnya, lalu salin.', true));
   }
   function alive(state) { return !state.disposed && state.container.isConnected && maps.get(state.container) === state; }
   function discovery() { return Array.from(maps.values()).find(state => state.kind === 'discovery'); }
@@ -923,13 +938,6 @@
     }
     if (byId('image_url')?.value) text('photo-status', 'Foto diunggah.');
   }
-  function currentAdminFilters() {
-    const form = document.querySelector('form[hx-target="#data-list"]');
-    const params = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams(window.location.search);
-    for (const name of ['search', 'filter', 'source']) if (!params.get(name)) params.delete(name);
-    params.delete('offset');
-    return params.toString();
-  }
   // Phones are invited to the app only on Android and outside the installed web app; a closed banner
   // stays closed for 30 days. CSS picks the banner that fits the width.
   const APP_CLOSED = 'tambalban-app-closed';
@@ -949,6 +957,7 @@
   }
   function init(options = {}) {
     initAppBanners();
+    liftFlash();
     window.basecoat?.initAll(options);
     for (const [form, controller] of uploads) if (!form.isConnected) { controller.abort(); uploads.delete(form); }
     restoreSubmissionDraft();
@@ -963,17 +972,11 @@
     startHints();
     initList();
     initDetail();
-    const list = byId('data-list');
-    if (list && pagination?.list !== list) {
-      pagination?.controller?.abort();
-      pagination = { list, busy: false, filtering: false, filters: list.dataset.filters ?? currentAdminFilters(), exhausted: list.dataset.exhausted === 'true' };
-    }
     updateBulkBar();
   }
   function dispose(target) {
     for (const [form, controller] of uploads) if (!target || target === form || target.contains?.(form)) { controller.abort(); uploads.delete(form); }
     for (const state of Array.from(maps.values())) if (!target || target === state.container || target.contains?.(state.container)) destroy(state);
-    if (!target || target.id === 'page-shell' || target.id === 'data-wrap') { pagination?.controller?.abort(); pagination = null; }
     if (!target || target.id === 'page-shell') {
       bulkController?.abort(); bulkController = null;
       clearTimeout(listTimer); listController?.abort(); listSearch?.abort(); listObserver?.disconnect(); listObserver = null;
@@ -1004,34 +1007,6 @@
     } catch (error) { if (queue.isConnected && error.name !== 'AbortError') toast('Gagal memproses kiriman. Muat ulang antrian dan coba lagi.', true); }
     finally { if (bulkController === controller) bulkController = null; buttons.forEach(button => { if (button.isConnected) button.disabled = false; }); }
   }
-  async function loadMore() {
-    const state = pagination; const button = byId('load-more');
-    if (!state || state.busy || state.filtering || !button) return;
-    // Pagination belongs to the rendered dataset, not an unapplied edit.
-    const params = new URLSearchParams(state.filters);
-    const limit = Number(state.list.dataset.limit) || 100;
-    const next = (Number(state.list.dataset.offset) || 0) + state.list.querySelectorAll('li[data-id]').length;
-    params.set('offset', String(next)); params.set('limit', String(limit));
-    const controller = new AbortController(); state.controller = controller; state.busy = true; button.disabled = true; button.textContent = 'Memuat…';
-    try {
-      const response = await fetch('/api/admin/workshops?' + params, { signal: controller.signal });
-      if (!response.ok) throw new Error();
-      const html = await response.text();
-      if (state !== pagination || state.controller !== controller || !state.list.isConnected) return;
-      // Server returns authored/escaped fragments for subsequent pages.
-      const fragment = document.createElement('template'); fragment.innerHTML = html;
-      const rows = fragment.content.querySelectorAll('li[data-id]');
-      if (rows.length) { state.list.insertAdjacentHTML('beforeend', html); window.htmx?.process(state.list); }
-      state.exhausted = rows.length < limit; state.list.dataset.exhausted = String(state.exhausted);
-      button.hidden = state.exhausted;
-    } catch (error) { if (state === pagination && error.name !== 'AbortError') toast('Gagal memuat data. Coba lagi.', true); }
-    finally {
-      if (state === pagination && state.controller === controller) {
-        state.busy = false; state.controller = null;
-        if (button.isConnected) { button.disabled = state.filtering; button.textContent = 'Muat lebih banyak'; }
-      }
-    }
-  }
   document.addEventListener('click', event => {
     const open = event.target.closest?.('[data-dialog-open]');
     if (open) { const dialog = byId(open.dataset.dialogOpen); if (dialog) { open.setAttribute('aria-expanded', 'true'); dialog.showModal(); } return; }
@@ -1049,6 +1024,8 @@
     const button = event.target.closest?.('[data-action]'); if (!button) return;
     const action = button.dataset.action;
     if (action === 'retry-map') { init(); refresh(); }
+    else if (action === 'toast-close') button.parentElement.remove();
+    else if (action === 'to-top') { window.scrollTo({ top: 0, behavior: 'smooth' }); byId('main')?.focus({ preventScroll: true }); }
     else if (action === 'locate') { if (button.closest?.('#suggest')) closeSearch(); locate(); }
     else if (action === 'search-open') openSearch();
     else if (action === 'search-close') closeSearch();
@@ -1079,7 +1056,6 @@
     else if (action === 'bulk-publish') bulk('publish');
     else if (action === 'bulk-remove') bulk('remove');
     else if (action === 'bulk-clear') { document.querySelectorAll('.q-cb').forEach(box => { box.checked = false; }); updateBulkBar(); }
-    else if (action === 'load-more') loadMore();
     else if (action === 'toggle-password') { const input = byId(button.getAttribute('aria-controls')); if (input) { const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; button.setAttribute('aria-pressed', String(visible)); } }
   });
   // "Kembali" steps back when the previous page is ours: the browser says so, or (without the Navigation API)
@@ -1130,41 +1106,30 @@
     // Sending now would save without the photo.
     if (uploads.has(event.detail.elt)) { event.preventDefault(); toast('Foto masih diunggah. Tunggu sebentar, lalu kirim lagi.', true); return; }
     if (adds) dropLookups(); // sent with this pin: it stays, also if the server says no
-    if (event.detail.elt?.closest?.('form[hx-target="#data-list"]')) {
-      pagination?.controller?.abort();
-      if (pagination) {
-        pagination.controller = null; pagination.busy = false; pagination.filtering = true;
-        pagination.filterXhr = event.detail.xhr; pagination.nextFilters = currentAdminFilters();
-        const button = byId('load-more'); if (button) { button.disabled = true; button.textContent = 'Muat lebih banyak'; }
-      }
-    }
-  });
-  document.addEventListener('htmx:afterRequest', event => {
-    if (pagination && pagination.filterXhr === event.detail.xhr) {
-      pagination.filtering = false;
-      const button = byId('load-more'); if (button) button.disabled = pagination.busy;
-    }
-  });
-  document.addEventListener('htmx:afterSwap', event => {
-    if (event.detail.target?.id === 'data-list' && pagination && pagination.filterXhr === event.detail.xhr) {
-      pagination.filters = pagination.nextFilters; pagination.list.dataset.filters = pagination.filters;
-      pagination.list.dataset.offset = '0';
-    }
   });
   document.addEventListener('htmx:configRequest', event => {
     if (event.detail.path === '/api/admin/workshops') {
       for (const name of ['search', 'filter', 'source']) if (event.detail.parameters[name] === '') delete event.detail.parameters[name];
     }
   });
+  // An admin page that reloads itself (a row chosen, a decision made) stays where it was; another
+  // screen, another page of the list, and every screen change on a phone start at the top.
+  let keptScroll = null;
+  function keepScroll(detail) {
+    const next = detail.pathInfo?.responsePath || detail.pathInfo?.finalRequestPath || detail.pathInfo?.requestPath;
+    const here = window.location;
+    const paging = detail.requestConfig?.elt?.closest?.('#data-pager');
+    const same = next && here.pathname.startsWith('/admin') && new URL(next, here.href).pathname === here.pathname;
+    keptScroll = paging ? 0 : same && !phone() ? window.scrollY : null;
+  }
+  window.addEventListener('scroll', () => { const up = byId('to-top'); if (up) up.hidden = window.scrollY < 600; }, { passive: true });
   document.addEventListener('htmx:beforeSwap', event => {
     // "Bengkel tidak ditemukan" is a page worth showing, not a failed load.
     if (event.detail.target?.id === 'page-shell' && event.detail.xhr?.status === 404) { event.detail.shouldSwap = true; event.detail.isError = false; }
     if (event.detail.shouldSwap === false) return;
     const target = event.detail.target;
-    if (target?.id === 'data-list' && pagination?.filterXhr && event.detail.xhr !== pagination.filterXhr) {
-      event.detail.shouldSwap = false; return;
-    }
     if (target?.id === 'page-shell') {
+      keepScroll(event.detail);
       captureSubmissionDraft();
       document.querySelectorAll('dialog[open]').forEach(dialog => { dialog._destroy?.(); dialog.close(); });
     }
@@ -1172,16 +1137,13 @@
   });
   document.addEventListener('htmx:afterSettle', event => {
     init();
-    if (event.detail.target?.id === 'data-list') {
-      const count = byId('data-list')?.querySelectorAll('li[data-id]').length || 0;
-      const old = byId('load-more');
-      if (pagination) {
-        pagination.exhausted = count < (Number(pagination.list.dataset.limit) || 100);
-        pagination.list.dataset.exhausted = String(pagination.exhausted);
-        if (old) old.hidden = pagination.exhausted;
-      }
+    if (event.detail.target?.id === 'toast') settleToast();
+    if (event.detail.target?.id === 'page-shell') {
+      byId('main')?.focus({ preventScroll: true });
+      // htmx scrolls boosted swaps to the top after this event, so put the position back right after.
+      const y = keptScroll; keptScroll = null;
+      if (y !== null) setTimeout(() => window.scrollTo({ top: y, behavior: 'instant' }), 0);
     }
-    if (event.detail.target?.id === 'page-shell') byId('main')?.focus({ preventScroll: true });
   });
   document.addEventListener('htmx:beforeHistorySave', () => {
     // The snapshot goes to localStorage: no distances measured from the visitor in it (spec 7).
