@@ -10,6 +10,7 @@ Start here. Each document has one job; when two disagree, the one higher in this
 | [`design/design-system.md`](design/design-system.md) | How to use the tokens and components, accessibility and copy rules | Draft v2 |
 | [`design/handoff.md`](design/handoff.md) | How a design becomes a pull request, and when UI work is done | Draft v2 |
 | [`plan/refresh-plan.md`](plan/refresh-plan.md) | Milestones, order of work, acceptance criteria | Draft v2 |
+| [`plan/status.md`](plan/status.md) | What is done, what is not, next steps | Snapshot 2026-12-27 |
 | [`decisions/`](decisions/) | Why we chose what we chose (ADRs) | Proposed |
 | [`api.md`](api.md) | HTTP API reference (current behaviour) | Current |
 
