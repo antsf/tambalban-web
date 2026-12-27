@@ -1,6 +1,6 @@
 # 0003 · Admins are user accounts with a role
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 
 ## Context
