@@ -17,6 +17,7 @@ vi.mock("./lib/image", () => ({
 }));
 
 vi.mock("./lib/d1", () => ({
+  WORKSHOP_ROW_CAP: 1000,
   hashPassword: vi.fn(async (p: string) => `hashed:${p}`),
   verifyPassword: vi.fn(async (p: string, h: string) => h === `hashed:${p}`),
   createUser: vi.fn(),

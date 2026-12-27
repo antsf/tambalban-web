@@ -3,7 +3,8 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { Env } from "./lib/env";
 import * as d1 from "./lib/d1";
-import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
+import * as auth from "./lib/auth";
+import * as workshops from "./lib/workshops";
 import { uploadWorkshopImage } from "./lib/r2";
 import { getUserToken, userTokenCookie, clearUserTokenCookie } from "./lib/user-auth";
 import { setSessionCookie, clearSessionCookie, validateAdminPassword, requireAdmin } from "./lib/admin-auth";
@@ -31,7 +32,7 @@ import {
 import {
   homePage,
   workshopDetailPage,
-  changePage, pinChangePage, closedReportPage, duplicateReportPage,
+  closedWorkshopPage, changePage, pinChangePage, closedReportPage, duplicateReportPage,
   loginPage,
   registerPage,
   forgotPasswordPage,
@@ -119,7 +120,11 @@ app.get("/workshops/:id", async (c) => {
   if (!id) return c.html(workshopDetailPage(null, s), 404);
   try {
     const w = await d1.fetchWorkshopByIdD1(c.env, id);
-    return c.html(workshopDetailPage(w ? d1.toWorkshop(w) : null, s, adsOn(c.env)), w ? 200 : 404);
+    if (w) return c.html(workshopDetailPage(d1.toWorkshop(w), s, adsOn(c.env)));
+    const closed = await workshops.closedById(c.env, id);
+    if (!closed) return c.html(workshopDetailPage(null, s), 404);
+    const nearby = await workshops.search(c.env, { near: [closed.lat, closed.lon], limit: 3 }).catch(() => null);
+    return c.html(closedWorkshopPage(closed.name, nearby?.workshops ?? [], s), 410);
   } catch {
     return c.html(workshopDetailPage(null, s), 502);
   }
@@ -386,16 +391,12 @@ app.get("/sitemap.xml", async (c) => {
 app.get("/api/workshops", async (c) => {
   const parsed = bboxSchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
-  const { search, minLat, maxLat, minLng, maxLng } = parsed.data;
-  const hasBbox = [minLat, maxLat, minLng, maxLng].every((v) => v !== undefined);
   try {
-    const rows = await d1.fetchVerifiedWorkshopsD1(c.env, {
-      search,
-      bbox: hasBbox ? { minLat: minLat!, maxLat: maxLat!, minLng: minLng!, maxLng: maxLng! } : undefined,
-    });
+    const found = await workshops.search(c.env, parsed.data);
     c.header("Cache-Control", "public, max-age=60, s-maxage=300");
-    return c.json(rows.map(d1.toWorkshop));
-  } catch (e) {
+    if (found.truncated) c.header("X-Truncated", "true");
+    return c.json(found.workshops);
+  } catch {
     return c.json({ error: "Gagal memuat data" }, 502);
   }
 });
@@ -492,11 +493,9 @@ app.post("/api/auth/register", async (c) => {
   }
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Input tidak valid"), 400);
-  const existing = await d1.findUserByEmail(c.env, parsed.data.email);
-  if (existing) return c.html(errorToast("Email sudah terdaftar"), 400);
-  const passwordHash = await d1.hashPassword(parsed.data.password);
-  const user = await d1.createUser(c.env, parsed.data.email, passwordHash);
-  const session = await d1.createSession(c.env, user.id);
+  const made = await auth.register(c.env, parsed.data.email, parsed.data.password);
+  if (!made) return c.html(errorToast("Email sudah terdaftar"), 400);
+  const { session } = made;
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
   c.header("HX-Redirect", returnTo((body as { next?: unknown }).next));
   return c.html(successToast("Akun dibuat. Selamat datang!"));
@@ -526,19 +525,9 @@ app.post("/api/auth/login", async (c) => {
   }
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.html(errorToast(parsed.error.issues[0]?.message ?? "Input tidak valid"), 400);
-  const found = await d1.findUserByEmail(c.env, parsed.data.email);
+  const found = await auth.login(c.env, parsed.data.email, parsed.data.password);
   if (!found) return c.html(errorToast("Email/password salah"), 400);
-
-  if (found.password_hash === null) {
-    const legacyOk = await verifyAgainstSupabaseAuth(c.env, parsed.data.email, parsed.data.password);
-    if (!legacyOk) return c.html(errorToast("Email/password salah"), 400);
-    const newHash = await d1.hashPassword(parsed.data.password);
-    await d1.setPasswordHash(c.env, found.id, newHash);
-  } else if (!(await d1.verifyPassword(parsed.data.password, found.password_hash))) {
-    return c.html(errorToast("Email/password salah"), 400);
-  }
-
-  const session = await d1.createSession(c.env, found.id);
+  const { session } = found;
   c.header("Set-Cookie", userTokenCookie(session.token, session.expiresAt, isSecure(c.req.url)));
   c.header("HX-Redirect", returnTo((body as { next?: unknown }).next));
   return c.html(successToast("Masuk berhasil."));

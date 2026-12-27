@@ -454,6 +454,19 @@ export function duplicateReportPage(w: Workshop, twins: Array<{ id: string; name
   return reportPage(w, "Ini data ganda", "duplicate", question, pending, session, twins.length > 0);
 }
 
+/** A workshop an admin marked closed (410): say so, and offer the closest ones that are open. */
+export function closedWorkshopPage(name: string, nearby: Array<{ id: string; name: string; distance_m?: number }>, session: PageSession): string {
+  const rows = nearby.map((w) => `<li><a href="/workshops/${esc(w.id)}" ${BOOST}><span class="kiriman-name">${esc(w.name)}</span><span class="status">${w.distance_m ?? 0} m</span></a></li>`).join("");
+  const body = `
+    <div class="auth-page">
+      ${backLink()}
+      ${pageHeading("Bengkel ini sudah tutup", name)}
+      ${rows ? `<section class="kiriman" aria-labelledby="nearby-title"><h2 id="nearby-title">Bengkel lain di dekatnya</h2><ul>${rows}</ul></section>` : ""}
+      <p><a class="pin-link" href="/" ${BOOST}>Cari di peta</a></p>
+    </div>`;
+  return layout({ title: "Bengkel sudah tutup", active: "detail", admin: session.admin, user: session.email ?? undefined, bodyClass: "flex min-h-screen flex-col" }, body);
+}
+
 /** What /daftar found; `null` means nothing was asked yet (no word, point or filter). */
 export type ListResult = { rows: Workshop[]; more: boolean } | "failed" | null;
 

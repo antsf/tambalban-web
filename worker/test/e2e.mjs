@@ -399,7 +399,9 @@ if (contributor && adminSession) {
   const unpublished = await post(`/api/admin/changes/${report}/apply`, "{}", { cookie: adminSession });
   check("the admin takes it off the map", unpublished.status === 200, `status=${unpublished.status}`);
   const gone = await get(`/workshops/${waiting}`);
-  check("its public page is gone (404)", gone.status === 404 && !gone.text.includes(name), `status=${gone.status}`);
+  check("its public page says it closed (410)", gone.status === 410 && gone.text.includes("sudah tutup"), `status=${gone.status}`);
+  const near = await get("/api/workshops?near=-6.26,106.81&limit=1");
+  check("the API answers from a point with distances", near.status === 200 && /"distance_m":\d+/.test(near.text), `status=${near.status}`);
 } else {
   check("suggest a change — skipped (no sessions)", false, "missing contributor or admin session");
 }

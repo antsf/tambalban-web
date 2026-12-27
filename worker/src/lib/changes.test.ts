@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as changes from "./changes";
 import * as d1 from "./d1";
 import type { Env } from "./env";
+import * as workshops from "./workshops";
 import { localD1 } from "./test-d1";
 
 let env: Env;
@@ -190,7 +191,8 @@ describe("closed and duplicate reports", () => {
     expect(await changes.applyChange(env, id, [])).toBe("applied");
     expect(await shops()).toEqual([{ id: SHOP, verified: 0 }, { id: TWIN, verified: 1 }]);
     const log = await one<{ before: string; after: string; entity_id: string }>("SELECT * FROM audit_log");
-    expect([log!.entity_id, JSON.parse(log!.before), JSON.parse(log!.after)]).toEqual([SHOP, { verified: 1 }, { verified: 0 }]);
+    expect([log!.entity_id, JSON.parse(log!.before), JSON.parse(log!.after)]).toMatchObject([SHOP, { verified: 1, status: "published" }, { verified: 0, status: "closed" }]);
+    expect(await workshops.closedById(env, SHOP)).toMatchObject({ name: "Ban Ana" });
     expect(await changes.applyChange(env, id, [])).toBe("gone");
   });
 

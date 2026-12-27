@@ -1,6 +1,7 @@
 // Change requests (spec F5, flows 4-5): a contributor proposes, an admin applies field by field.
 import type { Env } from "./env";
 import * as d1 from "./d1";
+import { hasColumn } from "./columns";
 import { areaAt } from "./nominatim";
 import { SITE_URL } from "./site";
 import type { Workshop } from "./supabase";
@@ -174,7 +175,10 @@ export async function applyChange(env: Env, id: string, fields: string[], target
     const twin = (JSON.parse(request.payload) as { other_id?: string }).other_id;
     const off = request.kind === "closed" ? request.workshop_id : [request.workshop_id, twin].find((one) => one === target);
     if (!off) return "nothing";
-    return (await write(env, id, off, { verified: 0 }, "applied")) ? "applied" : "gone";
+    // A closure also sets the state the public page reads; before migration 0005 it only unpublishes.
+    const closing = request.kind === "closed" && (await hasColumn(env, "tambal_ban", "status"));
+    const values: Record<string, string | number> = closing ? { verified: 0, status: "closed", closed_at: new Date().toISOString() } : { verified: 0 };
+    return (await write(env, id, off, values, "applied")) ? "applied" : "gone";
   }
   const changes = JSON.parse(request.payload) as ChangeSet;
   const chosen = CHANGE_FIELDS.filter((field) => field in changes && fields.includes(field));

@@ -1,3 +1,4 @@
+import { hasColumn } from "./columns";
 import type { Env } from "./env";
 import type { Workshop } from "./supabase";
 
@@ -215,7 +216,7 @@ const WORKSHOP_SELECT_D1 = WORKSHOP_COLUMNS.join(", ");
 // Supabase's equivalent (fetchVerifiedWorkshops in supabase.ts) has no explicit cap — the
 // sitemap and unbounded map view both rely on getting every verified row back. 1000 covers
 // today's ~440 verified rows with headroom; raise again if that stops being true.
-const WORKSHOP_ROW_CAP = 1000;
+export const WORKSHOP_ROW_CAP = 1000;
 
 /**
  * Read-only, public. Always filters verified=1 — the D1 equivalent of the
@@ -223,7 +224,7 @@ const WORKSHOP_ROW_CAP = 1000;
  */
 export async function fetchVerifiedWorkshopsD1(
   env: Env,
-  opts: { search?: string; bbox?: { minLat: number; maxLat: number; minLng: number; maxLng: number } } = {},
+  opts: { search?: string; bbox?: { minLat: number; maxLat: number; minLng: number; maxLng: number }; near?: [number, number]; limit?: number } = {},
 ): Promise<WorkshopRowD1[]> {
   const conditions: string[] = ["verified = 1"];
   const params: unknown[] = [];
@@ -238,7 +239,15 @@ export async function fetchVerifiedWorkshopsD1(
     params.push(escaped, escaped);
   }
 
-  const sql = `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE ${conditions.join(" AND ")} ORDER BY name ASC LIMIT ${WORKSHOP_ROW_CAP}`;
+  // Flat distance orders points well enough here; a degree of longitude shrinks with latitude.
+  let order = "name ASC";
+  if (opts.near) {
+    order = "(lat - ?) * (lat - ?) + (lon - ?) * (lon - ?) * ? ASC";
+    const [lat, lon] = opts.near;
+    params.push(lat, lat, lon, lon, Math.cos((lat * Math.PI) / 180) ** 2);
+  }
+  // One more than asked, so the caller can say there was more.
+  const sql = `SELECT ${WORKSHOP_SELECT_D1} FROM tambal_ban WHERE ${conditions.join(" AND ")} ORDER BY ${order} LIMIT ${(opts.limit ?? WORKSHOP_ROW_CAP) + 1}`;
   const { results } = await env.DB.prepare(sql).bind(...params).all<WorkshopRowD1>();
   return results;
 }
@@ -456,12 +465,16 @@ export interface UnverifiedWorkshopD1 {
   created_at: string;
 }
 
+/** Unverified and not closed: what still waits for an admin. Without 0005 nothing can be closed. */
+const waiting = async (env: Env, t = "") =>
+  `${t}source = 'user' AND ${t}verified = 0${(await hasColumn(env, "tambal_ban", "status")) ? ` AND ${t}status != 'closed'` : ""}`;
+
 /** Admin queue — mirrors fetchUnverifiedSubmissions in supabase.ts (source='user' AND verified=0). */
 export async function fetchUnverifiedD1(env: Env): Promise<UnverifiedWorkshopD1[]> {
   const { results } = await env.DB.prepare(
     `SELECT id, name, lat, lon, address, city, province, district, phone, whatsapp,
             opening_hours, user_id, created_at
-     FROM tambal_ban WHERE source = 'user' AND verified = 0 ORDER BY created_at ASC`,
+     FROM tambal_ban WHERE ${await waiting(env)} ORDER BY created_at ASC`,
   ).all<UnverifiedWorkshopD1>();
   return results;
 }
@@ -478,7 +491,7 @@ const ADMIN_SELECT_D1 = `SELECT ${WORKSHOP_COLUMNS.map((c) => `t.${c}`).join(", 
 /** The web review queue: the same rows as fetchUnverifiedD1, with photo, services and sender. */
 export async function fetchQueueD1(env: Env): Promise<AdminWorkshopD1[]> {
   const { results } = await env.DB.prepare(
-    `${ADMIN_SELECT_D1} WHERE t.source = 'user' AND t.verified = 0 ORDER BY t.created_at ASC`,
+    `${ADMIN_SELECT_D1} WHERE ${await waiting(env, "t.")} ORDER BY t.created_at ASC`,
   ).all<AdminWorkshopD1>();
   return results;
 }
@@ -505,7 +518,7 @@ export async function fetchNearbyPublishedD1(env: Env, id?: string): Promise<Nea
     `SELECT s.id AS for_id, v.id, v.name, v.lat, v.lon FROM tambal_ban s
      JOIN tambal_ban v ON v.verified = 1 AND v.id != s.id
        AND v.lat BETWEEN s.lat - 0.005 AND s.lat + 0.005 AND v.lon BETWEEN s.lon - 0.005 AND s.lon + 0.005
-     WHERE ${id ? "s.id = ?" : "s.source = 'user' AND s.verified = 0"}`,
+     WHERE ${id ? "s.id = ?" : await waiting(env, "s.")}`,
   );
   const { results } = await (id ? statement.bind(id) : statement).all<NearbyRowD1>();
   return results;

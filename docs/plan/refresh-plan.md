@@ -58,17 +58,13 @@ Done when: site and `/api/v2` load on all four carriers; old URL redirects.
       `tokens.json` values changed, so no template edits were needed. CSP `style-src`/`font-src` no
       longer allow `fonts.googleapis.com`/`fonts.gstatic.com`.
 - [x] Raise 10–11 px text to 12 px; input borders to `border.strong`. Done 2026-12-23.
-- [ ] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both
-      `routes.ts` (HTML) and `routes-d1.ts` (API); remove the duplicated admin logic.
-      Partly done 2026-12-23: `lib/moderation.ts` and `requireAdmin` cover the admin logic;
-      `lib/workshops.ts` and `lib/auth.ts` are still open.
-- [ ] Workshops query: bounding box or `near` required, `limit` ≤ 200, `truncated` flag, `distance_m`;
-      remove the silent 1000-row cap.
-      **Conflict:** the Android app calls `GET /api/v2/workshops` with no parameters
-      (`WorkshopRepository.kt`), so requiring `bbox`/`near` or capping at 200 would break it.
-      Change the app first, or keep the unparameterised call working.
-- [ ] Migration: `tambal_ban.status`, `closed_at`; backfill from `verified`; keep `verified` in sync.
-- [ ] Update `api.md`.
+- [x] One service layer (`lib/workshops.ts`, `lib/moderation.ts`, `lib/auth.ts`) used by both
+      `routes.ts` (HTML) and `routes-d1.ts` (API).
+- [x] Workshops query: `near`, `limit` ≤ 200, `X-Truncated`, `distance_m`. A bounding box is **not**
+      required and the bare call keeps its 1000-row cap, because the Android app calls
+      `GET /api/v2/workshops` with no parameters (`WorkshopRepository.kt`). Require them once it sends a box.
+- [x] Migration `0005`: `tambal_ban.status`, `closed_at`, kept in step with `verified` by triggers.
+- [x] Update `api.md`.
 
 Done when: CI green, no behaviour change visible to users except no silent truncation, Android
 `/api/v2` contract tests still pass. Release 0.3.0.

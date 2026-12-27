@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "./lib/env";
 import * as d1 from "./lib/d1";
-import { verifyAgainstSupabaseAuth } from "./lib/legacy-auth";
+import * as auth from "./lib/auth";
+import * as workshops from "./lib/workshops";
 import { requireAdmin } from "./lib/admin-auth";
 import * as moderation from "./lib/moderation";
 import * as changes from "./lib/changes";
@@ -52,13 +53,9 @@ appD1.post("/api/v2/auth/register", async (c) => {
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Input tidak valid" }, 400);
 
-  const existing = await d1.findUserByEmail(c.env, parsed.data.email);
-  if (existing) return c.json({ error: "Email sudah terdaftar" }, 400);
-
-  const passwordHash = await d1.hashPassword(parsed.data.password);
-  const user = await d1.createUser(c.env, parsed.data.email, passwordHash);
-  const session = await d1.createSession(c.env, user.id);
-  return c.json({ token: session.token, expires_at: session.expiresAt, user });
+  const made = await auth.register(c.env, parsed.data.email, parsed.data.password);
+  if (!made) return c.json({ error: "Email sudah terdaftar" }, 400);
+  return c.json({ token: made.session.token, expires_at: made.session.expiresAt, user: made.user });
 });
 
 appD1.post("/api/v2/auth/login", async (c) => {
@@ -74,23 +71,9 @@ appD1.post("/api/v2/auth/login", async (c) => {
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Input tidak valid" }, 400);
 
-  const found = await d1.findUserByEmail(c.env, parsed.data.email);
+  const found = await auth.login(c.env, parsed.data.email, parsed.data.password);
   if (!found) return c.json({ error: "Email/password salah" }, 400);
-
-  if (found.password_hash === null) {
-    // Migrated user, no D1 password yet — verify against the still-live Supabase Auth,
-    // and only on success adopt a fresh D1 password hash (see lib/legacy-auth.ts).
-    const legacyOk = await verifyAgainstSupabaseAuth(c.env, parsed.data.email, parsed.data.password);
-    if (!legacyOk) return c.json({ error: "Email/password salah" }, 400);
-    const newHash = await d1.hashPassword(parsed.data.password);
-    await d1.setPasswordHash(c.env, found.id, newHash);
-  } else if (!(await d1.verifyPassword(parsed.data.password, found.password_hash))) {
-    return c.json({ error: "Email/password salah" }, 400);
-  }
-
-  const { password_hash: _unused, ...user } = found;
-  const session = await d1.createSession(c.env, user.id);
-  return c.json({ token: session.token, expires_at: session.expiresAt, user });
+  return c.json({ token: found.session.token, expires_at: found.session.expiresAt, user: found.user });
 });
 
 appD1.post("/api/v2/auth/logout", async (c) => {
@@ -110,14 +93,10 @@ appD1.get("/api/v2/profile", async (c) => {
 appD1.get("/api/v2/workshops", async (c) => {
   const parsed = bboxSchema.safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "Parameter tidak valid" }, 400);
-  const { search, minLat, maxLat, minLng, maxLng } = parsed.data;
-  const hasBbox = [minLat, maxLat, minLng, maxLng].every((v) => v !== undefined);
   try {
-    const rows = await d1.fetchVerifiedWorkshopsD1(c.env, {
-      search,
-      bbox: hasBbox ? { minLat: minLat!, maxLat: maxLat!, minLng: minLng!, maxLng: maxLng! } : undefined,
-    });
-    return c.json(rows.map(d1.toWorkshop));
+    const found = await workshops.search(c.env, parsed.data);
+    if (found.truncated) c.header("X-Truncated", "true");
+    return c.json(found.workshops);
   } catch {
     return c.json({ error: "Gagal memuat data" }, 502);
   }

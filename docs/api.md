@@ -648,6 +648,14 @@ left out proposes emptying it.
 
 ---
 
+### `near` and `limit` on the workshop lists
+
+`GET /api/workshops` and `GET /api/v2/workshops` also take `near=lat,lon` (closest first, each with
+`distance_m`, at most `limit`, default 200) and `limit` (1-200). The header `X-Truncated: true` means
+there were more. Without either, the answer is what it was (at most 1000 rows).
+
+---
+
 ## HTML Pages (not API, served by the same worker)
 
 `/`, `/daftar` (`?q=` words over name, address or area; `saring=telepon,jam`; `dekat=lat,lon`, rounded to
