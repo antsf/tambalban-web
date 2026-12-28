@@ -34,7 +34,7 @@ describe("admin gate", () => {
   });
   it("accepts the shared password until the flag turns it off", async () => {
     const shared = (await setSessionCookie("test-secret", false)).split(";")[0]!;
-    expect(await open("/admin", shared)).toBe(200);
+    expect(await open("/admin", shared, { ADMIN_SHARED_PASSWORD: "1" })).toBe(200);
     expect(await open("/admin", shared, { ADMIN_SHARED_PASSWORD: "0" })).toBe(302);
     expect(await open("/admin", admin, { ADMIN_SHARED_PASSWORD: "0" })).toBe(200);
   });
