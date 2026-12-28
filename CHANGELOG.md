@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Security
 - The shared admin password is off (`ADMIN_SHARED_PASSWORD` `"0"`): admins sign in with their own
   account. Existing shared-password sessions stop working on deploy.
