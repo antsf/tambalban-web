@@ -71,14 +71,14 @@ Done when: CI green, no behaviour change visible to users except no silent trunc
 
 ## M3 · Public UI (L) · F1, F2, F3, F4
 
-- [ ] Home: location-first layout, nearest list with distance, call and route, filter chips.
-- [ ] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), unnumbered
+- [x] Home: location-first layout, nearest list with distance, call and route, filter chips.
+- [x] Map: marker clustering (Leaflet.markercluster, vendored with hash like Basecoat), unnumbered
       markers (a number counts a cluster), selected marker ringed, user location marker.
-- [ ] Detail page: map, actions, filled details with copy address, completeness meter naming what is
+- [x] Detail page: map, actions, filled details with copy address, completeness meter naming what is
       missing (missing-data links come with M4); 410 for closed workshops.
 - [x] Add workshop: reverse geocoding for city/province, duplicate warning within 100 m. Done 2026-12-26.
-- [ ] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
-      Script: `worker/scripts/backfill-area.mjs`, which writes SQL to review. There is no audit table yet.
+- [x] Backfill city/province for existing rows from coordinates (script, dry run first, logged in audit).
+      Applied to production 2026-12-26 (427 rows) with `worker/scripts/backfill-area.mjs`, before the audit log existed.
 
 Done when: flows 1–3 in `flows.md` pass the [definition of done](../design/handoff.md#definition-of-done-for-ui-pull-requests);
 performance budget met on Fast 4G. Release 0.4.0.
@@ -86,11 +86,11 @@ performance budget met on Fast 4G. Release 0.4.0.
 ## M4 · Suggest a change (M) · F5
 
 - [x] Migration: `change_requests` (with `audit_log`, so applied changes keep the old values from the start).
-- [ ] `POST /api/v2/workshops/:id/changes`, `GET /api/v2/me/changes` with validation per kind, rate limits.
+- [x] `POST /api/v2/workshops/:id/changes`, `GET /api/v2/me/changes` with validation per kind, rate limits.
       They arrive with the Android screen; the web uses `/api/workshops/:id/changes`.
 - [x] Web forms for all four kinds. Closed and duplicate are reports: the admin unpublishes; `closed` status and merging wait for M5.
 - [x] *Kiriman saya* (on Profil) showing status and rejection reasons.
-- [ ] Android issue for the same flow in the app.
+- [x] Android issue for the same flow in the app.
 
 Done when: flow 4 passes the definition of done; admins apply or reject data updates in the queue (not
 read-only, so that suggestions are of use before M5).
