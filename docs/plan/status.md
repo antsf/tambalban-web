@@ -18,7 +18,7 @@ Potret pada tanggal itu; rencana dan kriteria ada di [`refresh-plan.md`](refresh
 
 - Cek bisa masuk `/admin` dengan akun admin di produksi, lalu merge #36 (mematikan password admin bersama).
 - Coba admin di produksi sesudah #34 dan #35; sejauh ini diuji di lokal saja.
-- Keputusan versi: web masih 0.2.0, usul 0.3.0. Android 1.1.0, usul 1.2.0.
+- Keputusan versi: web 0.3.0 (disetujui 2026-12-28; tag belum dibuat). Android 1.1.0, usul 1.2.0.
 
 ## Belum
 
