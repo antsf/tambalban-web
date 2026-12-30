@@ -142,11 +142,14 @@ export const reviewSchema = z.object({
   comment: optionalText(1000),
 });
 
+/** Left out: unchanged. Sent empty: null, so the field is emptied. */
+const editable = (max: number) => z.string().trim().max(max).transform((v) => v || null).optional();
+
 export const profileUpdateSchema = z.object({
-  username: optionalText(50),
-  full_name: optionalText(100),
-  phone: optionalText(30),
-  avatar_url: optionalHttpUrl(500),
+  username: editable(50),
+  full_name: editable(100),
+  phone: editable(30),
+  avatar_url: editable(500).refine((v) => !v || /^https?:\/\//i.test(v), { message: "URL harus dimulai dengan http:// atau https://" }),
 });
 
 export const bboxSchema = z
