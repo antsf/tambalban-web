@@ -432,20 +432,18 @@ export async function insertReviewD1(
   return { id, workshop_id: workshopId, user_id: userId, rating, comment: comment ?? null, created_at: now };
 }
 
-export interface ProfileUpdateInput {
-  username?: string;
-  full_name?: string;
-  phone?: string;
-  avatar_url?: string;
-}
+const PROFILE_FIELDS = ["username", "full_name", "phone", "avatar_url"] as const;
+/** A field left out stays as it is; null empties it. */
+export type ProfileUpdateInput = { [field in (typeof PROFILE_FIELDS)[number]]?: string | null };
 
 /** Never touches email or password_hash — those need their own re-verification flow, not this route. */
 export async function updateProfileD1(env: Env, userId: string, d: ProfileUpdateInput): Promise<UserRow> {
-  await env.DB.prepare(
-    "UPDATE users SET username = ?, full_name = ?, phone = ?, avatar_url = ? WHERE id = ?",
-  )
-    .bind(d.username ?? null, d.full_name ?? null, d.phone ?? null, d.avatar_url ?? null, userId)
-    .run();
+  const sent = PROFILE_FIELDS.filter((field) => d[field] !== undefined);
+  if (sent.length) {
+    await env.DB.prepare(`UPDATE users SET ${sent.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`)
+      .bind(...sent.map((field) => d[field]), userId)
+      .run();
+  }
   const row = await findUserById(env, userId);
   if (!row) throw new Error("updateProfileD1: user not found after update");
   return row;

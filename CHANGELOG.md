@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `PATCH /api/v2/profile` changes only the fields that are sent. Saving a name in the Android app deleted
+  the profile photo, and changing the photo deleted the name and phone number.
+
 ## [0.3.0] - 2026-12-28
 
 ### Security
